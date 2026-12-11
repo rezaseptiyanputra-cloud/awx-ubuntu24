@@ -1,11 +1,11 @@
 ---
-# CIS Ubuntu 24.04 LTS Benchmark v2.0.0 - AUDIT hasil hardening
-# Playbook ini HANYA MEMBACA konfigurasi, tidak mengubah setting apa pun.
-# Hasil:
-#   1. Laporan PASS/FAIL di output job (task "LAPORAN")
-#   2. File laporan di setiap server: {{ report_path }}
-#   3. Ringkasan di tab "Artifacts" pada detail job AWX
-# Bisa dijalankan per poin dengan tag, contoh: --tags 5.1.20
+# CIS Ubuntu 24.04 LTS Benchmark v2.0.0 - hardening AUDIT
+# This playbook ONLY READS the configuration; it does not change any setting.
+# Output:
+#   1. PASS/FAIL report in the job output ("REPORT" tasks)
+#   2. Report file on every server: {{ report_path }}
+#   3. Summary in the "Artifacts" tab of the AWX job details
+# Controls can be run individually with tags, e.g. --tags 5.1.20
 
 - name: Audit CIS Ubuntu 24.04
   hosts: all
@@ -14,910 +14,929 @@
   vars:
     report_path: /var/log/cis_audit_report.txt
 
+  pre_tasks:
+    # =================================================================
+    # OS FILTER: this playbook is for Ubuntu 24.04 only.
+    # Hosts running another OS are skipped (nothing is changed); other hosts continue.
+    # =================================================================
+    - name: "OS FILTER | Check whether host is Ubuntu 24.04"
+      ansible.builtin.debug:
+        msg: >-
+          SKIPPED: {{ inventory_hostname }} is running
+          {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}.
+          This playbook is for Ubuntu 24.04 only.
+      when: not (ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_version'] == '24.04')
+      tags: [always]
+
+    - name: "OS FILTER | Stop processing hosts that are not Ubuntu 24.04"
+      ansible.builtin.meta: end_host
+      when: not (ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_version'] == '24.04')
+      tags: [always]
+
   tasks:
 
-    - name: Siapkan daftar hasil
+    - name: Initialise results list
       ansible.builtin.set_fact:
-        hasil: []
+        results: []
       tags: [always]
 
     # =================================================================
     # 1.3.1.1 Ensure apparmor packages are installed
     # =================================================================
-    - name: "1.3.1.1 | Cek"
+    - name: "1.3.1.1 | Check"
       ansible.builtin.command: 'dpkg-query -W -f=''${Package} ${Version} ${db:Status-Status}\n'' apparmor apparmor-utils'
-      register: cek_1_3_1_1
+      register: check_1_3_1_1
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["1.3.1.1"]
 
-    - name: "1.3.1.1 | Catat hasil"
+    - name: "1.3.1.1 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "1.3.1.1"
-          judul: "Ensure apparmor packages are installed"
-          status: "{{ 'PASS' if (cek_1_3_1_1.stdout_lines | select('search', ' installed$') | list | length == 2) else 'FAIL' }}"
-          perintah: |
+          title: "Ensure apparmor packages are installed"
+          status: "{{ 'PASS' if (check_1_3_1_1.stdout_lines | select('search', ' installed$') | list | length == 2) else 'FAIL' }}"
+          command: |
             dpkg-query -W -f='${Package} ${Version} ${db:Status-Status}\n' apparmor apparmor-utils
-          output: "{{ (cek_1_3_1_1.stdout_lines + cek_1_3_1_1.stderr_lines) | default([]) }}"
-          harapan: "apparmor dan apparmor-utils berstatus installed"
+          output: "{{ (check_1_3_1_1.stdout_lines + check_1_3_1_1.stderr_lines) | default([]) }}"
+          expected: "apparmor and apparmor-utils with status installed"
       tags: ["1.3.1.1"]
 
     # =================================================================
     # 5.1.2 Ensure access to SSH private host key files is configured
     # =================================================================
-    - name: "5.1.2 | Cek"
+    - name: "5.1.2 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         stat -c '%a %U:%G %n' /etc/ssh/ssh_host_*_key
       args:
         executable: /bin/bash
-      register: cek_5_1_2
+      register: check_5_1_2
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.1.2"]
 
-    - name: "5.1.2 | Catat hasil"
+    - name: "5.1.2 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.1.2"
-          judul: "Ensure access to SSH private host key files is configured"
+          title: "Ensure access to SSH private host key files is configured"
           status: >-
             {{ 'PASS' if (
-              cek_5_1_2.stdout_lines | length > 0
-              and cek_5_1_2.stdout_lines | reject('match', '^(0|400|600) root:root ') | list | length == 0
+              check_5_1_2.stdout_lines | length > 0
+              and check_5_1_2.stdout_lines | reject('match', '^(0|400|600) root:root ') | list | length == 0
             ) else 'FAIL' }}
-          perintah: |
+          command: |
             stat -c '%a %U:%G %n' /etc/ssh/ssh_host_*_key
-          output: "{{ (cek_5_1_2.stdout_lines + cek_5_1_2.stderr_lines) | default([]) }}"
-          harapan: "semua file 600 (atau lebih ketat) root:root"
+          output: "{{ (check_5_1_2.stdout_lines + check_5_1_2.stderr_lines) | default([]) }}"
+          expected: "all files 600 (or stricter) root:root"
       tags: ["5.1.2"]
 
     # =================================================================
     # 5.1.3 Ensure access to SSH public host key files is configured
     # =================================================================
-    - name: "5.1.3 | Cek"
+    - name: "5.1.3 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         stat -c '%a %U:%G %n' /etc/ssh/ssh_host_*_key.pub
       args:
         executable: /bin/bash
-      register: cek_5_1_3
+      register: check_5_1_3
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.1.3"]
 
-    - name: "5.1.3 | Catat hasil"
+    - name: "5.1.3 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.1.3"
-          judul: "Ensure access to SSH public host key files is configured"
+          title: "Ensure access to SSH public host key files is configured"
           status: >-
             {{ 'PASS' if (
-              cek_5_1_3.stdout_lines | length > 0
-              and cek_5_1_3.stdout_lines | reject('match', '^(400|440|444|600|640|644) root:root ') | list | length == 0
+              check_5_1_3.stdout_lines | length > 0
+              and check_5_1_3.stdout_lines | reject('match', '^(400|440|444|600|640|644) root:root ') | list | length == 0
             ) else 'FAIL' }}
-          perintah: |
+          command: |
             stat -c '%a %U:%G %n' /etc/ssh/ssh_host_*_key.pub
-          output: "{{ (cek_5_1_3.stdout_lines + cek_5_1_3.stderr_lines) | default([]) }}"
-          harapan: "semua file 644 (atau lebih ketat) root:root"
+          output: "{{ (check_5_1_3.stdout_lines + check_5_1_3.stderr_lines) | default([]) }}"
+          expected: "all files 644 (or stricter) root:root"
       tags: ["5.1.3"]
 
     # =================================================================
     # 5.1.10 Ensure sshd HostbasedAuthentication is disabled
     # =================================================================
-    - name: "5.1.10 | Cek"
+    - name: "5.1.10 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         mkdir -p /run/sshd
         sshd -T 2>/dev/null | grep -i '^hostbasedauthentication '
       args:
         executable: /bin/bash
-      register: cek_5_1_10
+      register: check_5_1_10
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.1.10"]
 
-    - name: "5.1.10 | Catat hasil"
+    - name: "5.1.10 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.1.10"
-          judul: "Ensure sshd HostbasedAuthentication is disabled"
-          status: "{{ 'PASS' if (cek_5_1_10.stdout | lower == 'hostbasedauthentication no') else 'FAIL' }}"
-          perintah: |
+          title: "Ensure sshd HostbasedAuthentication is disabled"
+          status: "{{ 'PASS' if (check_5_1_10.stdout | lower == 'hostbasedauthentication no') else 'FAIL' }}"
+          command: |
             mkdir -p /run/sshd
             sshd -T 2>/dev/null | grep -i '^hostbasedauthentication '
-          output: "{{ (cek_5_1_10.stdout_lines + cek_5_1_10.stderr_lines) | default([]) }}"
-          harapan: "hostbasedauthentication no"
+          output: "{{ (check_5_1_10.stdout_lines + check_5_1_10.stderr_lines) | default([]) }}"
+          expected: "hostbasedauthentication no"
       tags: ["5.1.10"]
 
     # =================================================================
     # 5.1.11 Ensure sshd IgnoreRhosts is enabled
     # =================================================================
-    - name: "5.1.11 | Cek"
+    - name: "5.1.11 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         mkdir -p /run/sshd
         sshd -T 2>/dev/null | grep -i '^ignorerhosts '
       args:
         executable: /bin/bash
-      register: cek_5_1_11
+      register: check_5_1_11
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.1.11"]
 
-    - name: "5.1.11 | Catat hasil"
+    - name: "5.1.11 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.1.11"
-          judul: "Ensure sshd IgnoreRhosts is enabled"
-          status: "{{ 'PASS' if (cek_5_1_11.stdout | lower == 'ignorerhosts yes') else 'FAIL' }}"
-          perintah: |
+          title: "Ensure sshd IgnoreRhosts is enabled"
+          status: "{{ 'PASS' if (check_5_1_11.stdout | lower == 'ignorerhosts yes') else 'FAIL' }}"
+          command: |
             mkdir -p /run/sshd
             sshd -T 2>/dev/null | grep -i '^ignorerhosts '
-          output: "{{ (cek_5_1_11.stdout_lines + cek_5_1_11.stderr_lines) | default([]) }}"
-          harapan: "ignorerhosts yes"
+          output: "{{ (check_5_1_11.stdout_lines + check_5_1_11.stderr_lines) | default([]) }}"
+          expected: "ignorerhosts yes"
       tags: ["5.1.11"]
 
     # =================================================================
     # 5.1.14 Ensure sshd LogLevel is configured
     # =================================================================
-    - name: "5.1.14 | Cek"
+    - name: "5.1.14 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         mkdir -p /run/sshd
         sshd -T 2>/dev/null | grep -i '^loglevel '
       args:
         executable: /bin/bash
-      register: cek_5_1_14
+      register: check_5_1_14
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.1.14"]
 
-    - name: "5.1.14 | Catat hasil"
+    - name: "5.1.14 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.1.14"
-          judul: "Ensure sshd LogLevel is configured"
-          status: "{{ 'PASS' if (cek_5_1_14.stdout | lower in ['loglevel verbose', 'loglevel info']) else 'FAIL' }}"
-          perintah: |
+          title: "Ensure sshd LogLevel is configured"
+          status: "{{ 'PASS' if (check_5_1_14.stdout | lower in ['loglevel verbose', 'loglevel info']) else 'FAIL' }}"
+          command: |
             mkdir -p /run/sshd
             sshd -T 2>/dev/null | grep -i '^loglevel '
-          output: "{{ (cek_5_1_14.stdout_lines + cek_5_1_14.stderr_lines) | default([]) }}"
-          harapan: "loglevel VERBOSE atau INFO"
+          output: "{{ (check_5_1_14.stdout_lines + check_5_1_14.stderr_lines) | default([]) }}"
+          expected: "loglevel VERBOSE or INFO"
       tags: ["5.1.14"]
 
     # =================================================================
     # 5.1.19 Ensure sshd PermitEmptyPasswords is disabled
     # =================================================================
-    - name: "5.1.19 | Cek"
+    - name: "5.1.19 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         mkdir -p /run/sshd
         sshd -T 2>/dev/null | grep -i '^permitemptypasswords '
       args:
         executable: /bin/bash
-      register: cek_5_1_19
+      register: check_5_1_19
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.1.19"]
 
-    - name: "5.1.19 | Catat hasil"
+    - name: "5.1.19 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.1.19"
-          judul: "Ensure sshd PermitEmptyPasswords is disabled"
-          status: "{{ 'PASS' if (cek_5_1_19.stdout | lower == 'permitemptypasswords no') else 'FAIL' }}"
-          perintah: |
+          title: "Ensure sshd PermitEmptyPasswords is disabled"
+          status: "{{ 'PASS' if (check_5_1_19.stdout | lower == 'permitemptypasswords no') else 'FAIL' }}"
+          command: |
             mkdir -p /run/sshd
             sshd -T 2>/dev/null | grep -i '^permitemptypasswords '
-          output: "{{ (cek_5_1_19.stdout_lines + cek_5_1_19.stderr_lines) | default([]) }}"
-          harapan: "permitemptypasswords no"
+          output: "{{ (check_5_1_19.stdout_lines + check_5_1_19.stderr_lines) | default([]) }}"
+          expected: "permitemptypasswords no"
       tags: ["5.1.19"]
 
     # =================================================================
     # 5.1.20 Ensure sshd PermitRootLogin is disabled
     # =================================================================
-    - name: "5.1.20 | Cek"
+    - name: "5.1.20 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         mkdir -p /run/sshd
         sshd -T 2>/dev/null | grep -i '^permitrootlogin '
       args:
         executable: /bin/bash
-      register: cek_5_1_20
+      register: check_5_1_20
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.1.20"]
 
-    - name: "5.1.20 | Catat hasil"
+    - name: "5.1.20 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.1.20"
-          judul: "Ensure sshd PermitRootLogin is disabled"
-          status: "{{ 'PASS' if (cek_5_1_20.stdout | lower == 'permitrootlogin no') else 'FAIL' }}"
-          perintah: |
+          title: "Ensure sshd PermitRootLogin is disabled"
+          status: "{{ 'PASS' if (check_5_1_20.stdout | lower == 'permitrootlogin no') else 'FAIL' }}"
+          command: |
             mkdir -p /run/sshd
             sshd -T 2>/dev/null | grep -i '^permitrootlogin '
-          output: "{{ (cek_5_1_20.stdout_lines + cek_5_1_20.stderr_lines) | default([]) }}"
-          harapan: "permitrootlogin no"
+          output: "{{ (check_5_1_20.stdout_lines + check_5_1_20.stderr_lines) | default([]) }}"
+          expected: "permitrootlogin no"
       tags: ["5.1.20"]
 
     # =================================================================
     # 5.1.22 Ensure sshd UsePAM is enabled
     # =================================================================
-    - name: "5.1.22 | Cek"
+    - name: "5.1.22 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         mkdir -p /run/sshd
         sshd -T 2>/dev/null | grep -i '^usepam '
       args:
         executable: /bin/bash
-      register: cek_5_1_22
+      register: check_5_1_22
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.1.22"]
 
-    - name: "5.1.22 | Catat hasil"
+    - name: "5.1.22 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.1.22"
-          judul: "Ensure sshd UsePAM is enabled"
-          status: "{{ 'PASS' if (cek_5_1_22.stdout | lower == 'usepam yes') else 'FAIL' }}"
-          perintah: |
+          title: "Ensure sshd UsePAM is enabled"
+          status: "{{ 'PASS' if (check_5_1_22.stdout | lower == 'usepam yes') else 'FAIL' }}"
+          command: |
             mkdir -p /run/sshd
             sshd -T 2>/dev/null | grep -i '^usepam '
-          output: "{{ (cek_5_1_22.stdout_lines + cek_5_1_22.stderr_lines) | default([]) }}"
-          harapan: "usepam yes"
+          output: "{{ (check_5_1_22.stdout_lines + check_5_1_22.stderr_lines) | default([]) }}"
+          expected: "usepam yes"
       tags: ["5.1.22"]
 
     # =================================================================
     # 5.2.1 Ensure sudo is installed
     # =================================================================
-    - name: "5.2.1 | Cek"
+    - name: "5.2.1 | Check"
       ansible.builtin.command: 'dpkg-query -W -f=''${Package} ${Version} ${db:Status-Status}\n'' sudo'
-      register: cek_5_2_1
+      register: check_5_2_1
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.2.1"]
 
-    - name: "5.2.1 | Catat hasil"
+    - name: "5.2.1 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.2.1"
-          judul: "Ensure sudo is installed"
-          status: "{{ 'PASS' if (cek_5_2_1.stdout_lines | select('search', ' installed$') | list | length == 1) else 'FAIL' }}"
-          perintah: |
+          title: "Ensure sudo is installed"
+          status: "{{ 'PASS' if (check_5_2_1.stdout_lines | select('search', ' installed$') | list | length == 1) else 'FAIL' }}"
+          command: |
             dpkg-query -W -f='${Package} ${Version} ${db:Status-Status}\n' sudo
-          output: "{{ (cek_5_2_1.stdout_lines + cek_5_2_1.stderr_lines) | default([]) }}"
-          harapan: "sudo berstatus installed"
+          output: "{{ (check_5_2_1.stdout_lines + check_5_2_1.stderr_lines) | default([]) }}"
+          expected: "sudo with status installed"
       tags: ["5.2.1"]
 
     # =================================================================
     # 5.2.5 Ensure re-authentication for privilege escalation is not disabled globally
     # =================================================================
-    - name: "5.2.5 | Cek"
+    - name: "5.2.5 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         grep -rnE '^[^#]*!authenticate' /etc/sudoers /etc/sudoers.d/ || true
       args:
         executable: /bin/bash
-      register: cek_5_2_5
+      register: check_5_2_5
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.2.5"]
 
-    - name: "5.2.5 | Catat hasil"
+    - name: "5.2.5 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.2.5"
-          judul: "Ensure re-authentication for privilege escalation is not disabled globally"
-          status: "{{ 'PASS' if (cek_5_2_5.stdout == '') else 'FAIL' }}"
-          perintah: |
+          title: "Ensure re-authentication for privilege escalation is not disabled globally"
+          status: "{{ 'PASS' if (check_5_2_5.stdout == '') else 'FAIL' }}"
+          command: |
             grep -rnE '^[^#]*!authenticate' /etc/sudoers /etc/sudoers.d/ || true
-          output: "{{ (cek_5_2_5.stdout_lines + cek_5_2_5.stderr_lines) | default([]) }}"
-          harapan: "output kosong (tidak ada !authenticate)"
+          output: "{{ (check_5_2_5.stdout_lines + check_5_2_5.stderr_lines) | default([]) }}"
+          expected: "empty output (no !authenticate)"
       tags: ["5.2.5"]
 
     # =================================================================
     # 5.3.2.4 Ensure pam_pwhistory module is enabled
     # =================================================================
-    - name: "5.3.2.4 | Cek"
+    - name: "5.3.2.4 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         grep -H pam_pwhistory.so /etc/pam.d/common-password || true
       args:
         executable: /bin/bash
-      register: cek_5_3_2_4
+      register: check_5_3_2_4
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.3.2.4"]
 
-    - name: "5.3.2.4 | Catat hasil"
+    - name: "5.3.2.4 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.3.2.4"
-          judul: "Ensure pam_pwhistory module is enabled"
-          status: "{{ 'PASS' if ('pam_pwhistory.so' in cek_5_3_2_4.stdout) else 'FAIL' }}"
-          perintah: |
+          title: "Ensure pam_pwhistory module is enabled"
+          status: "{{ 'PASS' if ('pam_pwhistory.so' in check_5_3_2_4.stdout) else 'FAIL' }}"
+          command: |
             grep -H pam_pwhistory.so /etc/pam.d/common-password || true
-          output: "{{ (cek_5_3_2_4.stdout_lines + cek_5_3_2_4.stderr_lines) | default([]) }}"
-          harapan: "baris pam_pwhistory.so ada di common-password"
+          output: "{{ (check_5_3_2_4.stdout_lines + check_5_3_2_4.stderr_lines) | default([]) }}"
+          expected: "pam_pwhistory.so line present in common-password"
       tags: ["5.3.2.4"]
 
     # =================================================================
     # 5.3.3.1.1 Ensure password failed attempts lockout is configured
     # =================================================================
-    - name: "5.3.3.1.1 | Cek"
+    - name: "5.3.3.1.1 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         grep -H pam_faillock.so /etc/pam.d/common-auth || true
         grep -HE '^ *deny *=' /etc/security/faillock.conf || true
       args:
         executable: /bin/bash
-      register: cek_5_3_3_1_1
+      register: check_5_3_3_1_1
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.3.3.1.1"]
 
-    - name: "5.3.3.1.1 | Catat hasil"
+    - name: "5.3.3.1.1 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.3.3.1.1"
-          judul: "Ensure password failed attempts lockout is configured"
+          title: "Ensure password failed attempts lockout is configured"
           status: >-
             {{ 'PASS' if (
-              'pam_faillock.so' in cek_5_3_3_1_1.stdout
-              and 'deny' in cek_5_3_3_1_1.stdout
-              and (cek_5_3_3_1_1.stdout_lines[-1] | regex_replace('^.*= *', '') | int) in range(1, 6)
+              'pam_faillock.so' in check_5_3_3_1_1.stdout
+              and 'deny' in check_5_3_3_1_1.stdout
+              and (check_5_3_3_1_1.stdout_lines[-1] | regex_replace('^.*= *', '') | int) in range(1, 6)
             ) else 'FAIL' }}
-          perintah: |
+          command: |
             grep -H pam_faillock.so /etc/pam.d/common-auth || true
             grep -HE '^ *deny *=' /etc/security/faillock.conf || true
-          output: "{{ (cek_5_3_3_1_1.stdout_lines + cek_5_3_3_1_1.stderr_lines) | default([]) }}"
-          harapan: "pam_faillock.so aktif dan deny = 1 sampai 5"
+          output: "{{ (check_5_3_3_1_1.stdout_lines + check_5_3_3_1_1.stderr_lines) | default([]) }}"
+          expected: "pam_faillock.so enabled and deny = 1 to 5"
       tags: ["5.3.3.1.1"]
 
     # =================================================================
     # 5.3.3.1.2 Ensure password unlock time is configured
     # =================================================================
-    - name: "5.3.3.1.2 | Cek"
+    - name: "5.3.3.1.2 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         grep -HE '^ *unlock_time *=' /etc/security/faillock.conf || true
       args:
         executable: /bin/bash
-      register: cek_5_3_3_1_2
+      register: check_5_3_3_1_2
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.3.3.1.2"]
 
-    - name: "5.3.3.1.2 | Catat hasil"
+    - name: "5.3.3.1.2 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.3.3.1.2"
-          judul: "Ensure password unlock time is configured"
+          title: "Ensure password unlock time is configured"
           status: >-
             {{ 'PASS' if (
-              cek_5_3_3_1_2.stdout_lines | length > 0
-              and (cek_5_3_3_1_2.stdout_lines[-1] | regex_replace('^.*= *', '') | int) in ([0] + range(900, 604801) | list)
+              check_5_3_3_1_2.stdout_lines | length > 0
+              and (check_5_3_3_1_2.stdout_lines[-1] | regex_replace('^.*= *', '') | int) in ([0] + range(900, 604801) | list)
             ) else 'FAIL' }}
-          perintah: |
+          command: |
             grep -HE '^ *unlock_time *=' /etc/security/faillock.conf || true
-          output: "{{ (cek_5_3_3_1_2.stdout_lines + cek_5_3_3_1_2.stderr_lines) | default([]) }}"
-          harapan: "unlock_time = 0 atau >= 900"
+          output: "{{ (check_5_3_3_1_2.stdout_lines + check_5_3_3_1_2.stderr_lines) | default([]) }}"
+          expected: "unlock_time = 0 or >= 900"
       tags: ["5.3.3.1.2"]
 
     # =================================================================
     # 5.3.3.2.2 Ensure password length is configured
     # =================================================================
-    - name: "5.3.3.2.2 | Cek"
+    - name: "5.3.3.2.2 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         grep -HsE '^ *minlen *=' /etc/security/pwquality.conf /etc/security/pwquality.conf.d/*.conf || true
       args:
         executable: /bin/bash
-      register: cek_5_3_3_2_2
+      register: check_5_3_3_2_2
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.3.3.2.2"]
 
-    - name: "5.3.3.2.2 | Catat hasil"
+    - name: "5.3.3.2.2 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.3.3.2.2"
-          judul: "Ensure password length is configured"
+          title: "Ensure password length is configured"
           status: >-
             {{ 'PASS' if (
-              cek_5_3_3_2_2.stdout_lines | length > 0
-              and (cek_5_3_3_2_2.stdout_lines | map('regex_replace', '^.*= *', '') | map('int') | min) >= 14
+              check_5_3_3_2_2.stdout_lines | length > 0
+              and (check_5_3_3_2_2.stdout_lines | map('regex_replace', '^.*= *', '') | map('int') | min) >= 14
             ) else 'FAIL' }}
-          perintah: |
+          command: |
             grep -HsE '^ *minlen *=' /etc/security/pwquality.conf /etc/security/pwquality.conf.d/*.conf || true
-          output: "{{ (cek_5_3_3_2_2.stdout_lines + cek_5_3_3_2_2.stderr_lines) | default([]) }}"
-          harapan: "minlen = 14 atau lebih"
+          output: "{{ (check_5_3_3_2_2.stdout_lines + check_5_3_3_2_2.stderr_lines) | default([]) }}"
+          expected: "minlen = 14 or more"
       tags: ["5.3.3.2.2"]
 
     # =================================================================
     # 5.3.3.2.6 Ensure password dictionary check is enabled
     # =================================================================
-    - name: "5.3.3.2.6 | Cek"
+    - name: "5.3.3.2.6 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         grep -HsE '^ *dictcheck *=' /etc/security/pwquality.conf /etc/security/pwquality.conf.d/*.conf || true
       args:
         executable: /bin/bash
-      register: cek_5_3_3_2_6
+      register: check_5_3_3_2_6
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.3.3.2.6"]
 
-    - name: "5.3.3.2.6 | Catat hasil"
+    - name: "5.3.3.2.6 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.3.3.2.6"
-          judul: "Ensure password dictionary check is enabled"
+          title: "Ensure password dictionary check is enabled"
           status: >-
             {{ 'PASS' if (
-              cek_5_3_3_2_6.stdout_lines | map('regex_replace', '^.*= *', '') | select('equalto', '0') | list | length == 0
+              check_5_3_3_2_6.stdout_lines | map('regex_replace', '^.*= *', '') | select('equalto', '0') | list | length == 0
             ) else 'FAIL' }}
-          perintah: |
+          command: |
             grep -HsE '^ *dictcheck *=' /etc/security/pwquality.conf /etc/security/pwquality.conf.d/*.conf || true
-          output: "{{ (cek_5_3_3_2_6.stdout_lines + cek_5_3_3_2_6.stderr_lines) | default([]) }}"
-          harapan: "tidak ada dictcheck = 0"
+          output: "{{ (check_5_3_3_2_6.stdout_lines + check_5_3_3_2_6.stderr_lines) | default([]) }}"
+          expected: "no dictcheck = 0"
       tags: ["5.3.3.2.6"]
 
     # =================================================================
     # 5.3.3.2.7 Ensure password quality checking is enforced
     # =================================================================
-    - name: "5.3.3.2.7 | Cek"
+    - name: "5.3.3.2.7 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         grep -HsE '^ *enforcing *=' /etc/security/pwquality.conf /etc/security/pwquality.conf.d/*.conf || true
       args:
         executable: /bin/bash
-      register: cek_5_3_3_2_7
+      register: check_5_3_3_2_7
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.3.3.2.7"]
 
-    - name: "5.3.3.2.7 | Catat hasil"
+    - name: "5.3.3.2.7 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.3.3.2.7"
-          judul: "Ensure password quality checking is enforced"
+          title: "Ensure password quality checking is enforced"
           status: >-
             {{ 'PASS' if (
-              cek_5_3_3_2_7.stdout_lines | map('regex_replace', '^.*= *', '') | select('equalto', '0') | list | length == 0
+              check_5_3_3_2_7.stdout_lines | map('regex_replace', '^.*= *', '') | select('equalto', '0') | list | length == 0
             ) else 'FAIL' }}
-          perintah: |
+          command: |
             grep -HsE '^ *enforcing *=' /etc/security/pwquality.conf /etc/security/pwquality.conf.d/*.conf || true
-          output: "{{ (cek_5_3_3_2_7.stdout_lines + cek_5_3_3_2_7.stderr_lines) | default([]) }}"
-          harapan: "tidak ada enforcing = 0"
+          output: "{{ (check_5_3_3_2_7.stdout_lines + check_5_3_3_2_7.stderr_lines) | default([]) }}"
+          expected: "no enforcing = 0"
       tags: ["5.3.3.2.7"]
 
     # =================================================================
     # 5.4.2.1 Ensure root is the only UID 0 account
     # =================================================================
-    - name: "5.4.2.1 | Cek"
+    - name: "5.4.2.1 | Check"
       ansible.builtin.command: 'awk -F '':'' ''$3 == 0 {print $1 ":" $3}'' /etc/passwd'
-      register: cek_5_4_2_1
+      register: check_5_4_2_1
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.4.2.1"]
 
-    - name: "5.4.2.1 | Catat hasil"
+    - name: "5.4.2.1 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.4.2.1"
-          judul: "Ensure root is the only UID 0 account"
-          status: "{{ 'PASS' if (cek_5_4_2_1.stdout_lines == ['root:0']) else 'FAIL' }}"
-          perintah: |
+          title: "Ensure root is the only UID 0 account"
+          status: "{{ 'PASS' if (check_5_4_2_1.stdout_lines == ['root:0']) else 'FAIL' }}"
+          command: |
             awk -F ':' '$3 == 0 {print $1 ":" $3}' /etc/passwd
-          output: "{{ (cek_5_4_2_1.stdout_lines + cek_5_4_2_1.stderr_lines) | default([]) }}"
-          harapan: "hanya root:0"
+          output: "{{ (check_5_4_2_1.stdout_lines + check_5_4_2_1.stderr_lines) | default([]) }}"
+          expected: "only root:0"
       tags: ["5.4.2.1"]
 
     # =================================================================
     # 5.4.2.2 Ensure root is the only GID 0 account
     # =================================================================
-    - name: "5.4.2.2 | Cek"
+    - name: "5.4.2.2 | Check"
       ansible.builtin.command: 'awk -F '':'' ''$4 == 0 {print $1 ":" $4}'' /etc/passwd'
-      register: cek_5_4_2_2
+      register: check_5_4_2_2
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.4.2.2"]
 
-    - name: "5.4.2.2 | Catat hasil"
+    - name: "5.4.2.2 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.4.2.2"
-          judul: "Ensure root is the only GID 0 account"
+          title: "Ensure root is the only GID 0 account"
           status: >-
             {{ 'PASS' if (
-              cek_5_4_2_2.stdout_lines | reject('match', '^(root|sync|shutdown|halt|operator):') | list | length == 0
+              check_5_4_2_2.stdout_lines | reject('match', '^(root|sync|shutdown|halt|operator):') | list | length == 0
             ) else 'FAIL' }}
-          perintah: |
+          command: |
             awk -F ':' '$4 == 0 {print $1 ":" $4}' /etc/passwd
-          output: "{{ (cek_5_4_2_2.stdout_lines + cek_5_4_2_2.stderr_lines) | default([]) }}"
-          harapan: "hanya root:0 (sync/shutdown/halt/operator dikecualikan)"
+          output: "{{ (check_5_4_2_2.stdout_lines + check_5_4_2_2.stderr_lines) | default([]) }}"
+          expected: "only root:0 (sync/shutdown/halt/operator excluded)"
       tags: ["5.4.2.2"]
 
     # =================================================================
     # 5.4.2.3 Ensure group root is the only GID 0 group
     # =================================================================
-    - name: "5.4.2.3 | Cek"
+    - name: "5.4.2.3 | Check"
       ansible.builtin.command: 'awk -F '':'' ''$3 == 0 {print $1 ":" $3}'' /etc/group'
-      register: cek_5_4_2_3
+      register: check_5_4_2_3
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["5.4.2.3"]
 
-    - name: "5.4.2.3 | Catat hasil"
+    - name: "5.4.2.3 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "5.4.2.3"
-          judul: "Ensure group root is the only GID 0 group"
-          status: "{{ 'PASS' if (cek_5_4_2_3.stdout_lines == ['root:0']) else 'FAIL' }}"
-          perintah: |
+          title: "Ensure group root is the only GID 0 group"
+          status: "{{ 'PASS' if (check_5_4_2_3.stdout_lines == ['root:0']) else 'FAIL' }}"
+          command: |
             awk -F ':' '$3 == 0 {print $1 ":" $3}' /etc/group
-          output: "{{ (cek_5_4_2_3.stdout_lines + cek_5_4_2_3.stderr_lines) | default([]) }}"
-          harapan: "hanya root:0"
+          output: "{{ (check_5_4_2_3.stdout_lines + check_5_4_2_3.stderr_lines) | default([]) }}"
+          expected: "only root:0"
       tags: ["5.4.2.3"]
 
     # =================================================================
     # 6.1.1.1.1 Ensure journald service is active
     # =================================================================
-    - name: "6.1.1.1.1 | Cek"  # noqa: command-instead-of-module
+    - name: "6.1.1.1.1 | Check"  # noqa: command-instead-of-module
       ansible.builtin.shell: |
         set -o pipefail
         systemctl is-active systemd-journald || true
       args:
         executable: /bin/bash
-      register: cek_6_1_1_1_1
+      register: check_6_1_1_1_1
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["6.1.1.1.1"]
 
-    - name: "6.1.1.1.1 | Catat hasil"
+    - name: "6.1.1.1.1 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "6.1.1.1.1"
-          judul: "Ensure journald service is active"
-          status: "{{ 'PASS' if (cek_6_1_1_1_1.stdout == 'active') else 'FAIL' }}"
-          perintah: |
+          title: "Ensure journald service is active"
+          status: "{{ 'PASS' if (check_6_1_1_1_1.stdout == 'active') else 'FAIL' }}"
+          command: |
             systemctl is-active systemd-journald || true
-          output: "{{ (cek_6_1_1_1_1.stdout_lines + cek_6_1_1_1_1.stderr_lines) | default([]) }}"
-          harapan: "active"
+          output: "{{ (check_6_1_1_1_1.stdout_lines + check_6_1_1_1_1.stderr_lines) | default([]) }}"
+          expected: "active"
       tags: ["6.1.1.1.1"]
 
     # =================================================================
     # 6.1.1.1.6 Ensure journald Storage is configured
     # =================================================================
-    - name: "6.1.1.1.6 | Cek"
+    - name: "6.1.1.1.6 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         systemd-analyze cat-config systemd/journald.conf 2>/dev/null | grep -E '^Storage=' || true
       args:
         executable: /bin/bash
-      register: cek_6_1_1_1_6
+      register: check_6_1_1_1_6
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["6.1.1.1.6"]
 
-    - name: "6.1.1.1.6 | Catat hasil"
+    - name: "6.1.1.1.6 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "6.1.1.1.6"
-          judul: "Ensure journald Storage is configured"
+          title: "Ensure journald Storage is configured"
           status: >-
             {{ 'PASS' if (
-              cek_6_1_1_1_6.stdout_lines | length > 0
-              and cek_6_1_1_1_6.stdout_lines[-1] == 'Storage=persistent'
+              check_6_1_1_1_6.stdout_lines | length > 0
+              and check_6_1_1_1_6.stdout_lines[-1] == 'Storage=persistent'
             ) else 'FAIL' }}
-          perintah: |
+          command: |
             systemd-analyze cat-config systemd/journald.conf 2>/dev/null | grep -E '^Storage=' || true
-          output: "{{ (cek_6_1_1_1_6.stdout_lines + cek_6_1_1_1_6.stderr_lines) | default([]) }}"
-          harapan: "Storage=persistent (baris terakhir yang berlaku)"
+          output: "{{ (check_6_1_1_1_6.stdout_lines + check_6_1_1_1_6.stderr_lines) | default([]) }}"
+          expected: "Storage=persistent (last line wins)"
       tags: ["6.1.1.1.6"]
 
     # =================================================================
     # 6.1.1.1.7 Ensure journald Compress is configured
     # =================================================================
-    - name: "6.1.1.1.7 | Cek"
+    - name: "6.1.1.1.7 | Check"
       ansible.builtin.shell: |
         set -o pipefail
         systemd-analyze cat-config systemd/journald.conf 2>/dev/null | grep -E '^Compress=' || true
       args:
         executable: /bin/bash
-      register: cek_6_1_1_1_7
+      register: check_6_1_1_1_7
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["6.1.1.1.7"]
 
-    - name: "6.1.1.1.7 | Catat hasil"
+    - name: "6.1.1.1.7 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "6.1.1.1.7"
-          judul: "Ensure journald Compress is configured"
+          title: "Ensure journald Compress is configured"
           status: >-
             {{ 'PASS' if (
-              cek_6_1_1_1_7.stdout_lines | length > 0
-              and cek_6_1_1_1_7.stdout_lines[-1] == 'Compress=yes'
+              check_6_1_1_1_7.stdout_lines | length > 0
+              and check_6_1_1_1_7.stdout_lines[-1] == 'Compress=yes'
             ) else 'FAIL' }}
-          perintah: |
+          command: |
             systemd-analyze cat-config systemd/journald.conf 2>/dev/null | grep -E '^Compress=' || true
-          output: "{{ (cek_6_1_1_1_7.stdout_lines + cek_6_1_1_1_7.stderr_lines) | default([]) }}"
-          harapan: "Compress=yes (baris terakhir yang berlaku)"
+          output: "{{ (check_6_1_1_1_7.stdout_lines + check_6_1_1_1_7.stderr_lines) | default([]) }}"
+          expected: "Compress=yes (last line wins)"
       tags: ["6.1.1.1.7"]
 
     # =================================================================
     # 7.1.1 Ensure access to /etc/passwd is configured
     # =================================================================
-    - name: "7.1.1 | Cek"
+    - name: "7.1.1 | Check"
       ansible.builtin.command: 'stat -c ''%n %a %U:%G'' /etc/passwd'
-      register: cek_7_1_1
+      register: check_7_1_1
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["7.1.1"]
 
-    - name: "7.1.1 | Catat hasil"
+    - name: "7.1.1 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "7.1.1"
-          judul: "Ensure access to /etc/passwd is configured"
-          status: "{{ 'PASS' if (cek_7_1_1.stdout is match('^\\S+ (600|640|644) root:root$')) else 'FAIL' }}"
-          perintah: |
+          title: "Ensure access to /etc/passwd is configured"
+          status: "{{ 'PASS' if (check_7_1_1.stdout is match('^\\S+ (600|640|644) root:root$')) else 'FAIL' }}"
+          command: |
             stat -c '%n %a %U:%G' /etc/passwd
-          output: "{{ (cek_7_1_1.stdout_lines + cek_7_1_1.stderr_lines) | default([]) }}"
-          harapan: "/etc/passwd 644 root:root"
+          output: "{{ (check_7_1_1.stdout_lines + check_7_1_1.stderr_lines) | default([]) }}"
+          expected: "/etc/passwd 644 root:root"
       tags: ["7.1.1"]
 
     # =================================================================
     # 7.1.3 Ensure access to /etc/group is configured
     # =================================================================
-    - name: "7.1.3 | Cek"
+    - name: "7.1.3 | Check"
       ansible.builtin.command: 'stat -c ''%n %a %U:%G'' /etc/group'
-      register: cek_7_1_3
+      register: check_7_1_3
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["7.1.3"]
 
-    - name: "7.1.3 | Catat hasil"
+    - name: "7.1.3 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "7.1.3"
-          judul: "Ensure access to /etc/group is configured"
-          status: "{{ 'PASS' if (cek_7_1_3.stdout is match('^\\S+ (600|640|644) root:root$')) else 'FAIL' }}"
-          perintah: |
+          title: "Ensure access to /etc/group is configured"
+          status: "{{ 'PASS' if (check_7_1_3.stdout is match('^\\S+ (600|640|644) root:root$')) else 'FAIL' }}"
+          command: |
             stat -c '%n %a %U:%G' /etc/group
-          output: "{{ (cek_7_1_3.stdout_lines + cek_7_1_3.stderr_lines) | default([]) }}"
-          harapan: "/etc/group 644 root:root"
+          output: "{{ (check_7_1_3.stdout_lines + check_7_1_3.stderr_lines) | default([]) }}"
+          expected: "/etc/group 644 root:root"
       tags: ["7.1.3"]
 
     # =================================================================
     # 7.1.5 Ensure access to /etc/shadow is configured
     # =================================================================
-    - name: "7.1.5 | Cek"
+    - name: "7.1.5 | Check"
       ansible.builtin.command: 'stat -c ''%n %a %U:%G'' /etc/shadow'
-      register: cek_7_1_5
+      register: check_7_1_5
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["7.1.5"]
 
-    - name: "7.1.5 | Catat hasil"
+    - name: "7.1.5 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "7.1.5"
-          judul: "Ensure access to /etc/shadow is configured"
-          status: "{{ 'PASS' if (cek_7_1_5.stdout is match('^\\S+ (0|600|640) root:(shadow|root)$')) else 'FAIL' }}"
-          perintah: |
+          title: "Ensure access to /etc/shadow is configured"
+          status: "{{ 'PASS' if (check_7_1_5.stdout is match('^\\S+ (0|600|640) root:(shadow|root)$')) else 'FAIL' }}"
+          command: |
             stat -c '%n %a %U:%G' /etc/shadow
-          output: "{{ (cek_7_1_5.stdout_lines + cek_7_1_5.stderr_lines) | default([]) }}"
-          harapan: "/etc/shadow 640 root:shadow"
+          output: "{{ (check_7_1_5.stdout_lines + check_7_1_5.stderr_lines) | default([]) }}"
+          expected: "/etc/shadow 640 root:shadow"
       tags: ["7.1.5"]
 
     # =================================================================
     # 7.1.7 Ensure access to /etc/gshadow is configured
     # =================================================================
-    - name: "7.1.7 | Cek"
+    - name: "7.1.7 | Check"
       ansible.builtin.command: 'stat -c ''%n %a %U:%G'' /etc/gshadow'
-      register: cek_7_1_7
+      register: check_7_1_7
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["7.1.7"]
 
-    - name: "7.1.7 | Catat hasil"
+    - name: "7.1.7 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "7.1.7"
-          judul: "Ensure access to /etc/gshadow is configured"
-          status: "{{ 'PASS' if (cek_7_1_7.stdout is match('^\\S+ (0|600|640) root:(shadow|root)$')) else 'FAIL' }}"
-          perintah: |
+          title: "Ensure access to /etc/gshadow is configured"
+          status: "{{ 'PASS' if (check_7_1_7.stdout is match('^\\S+ (0|600|640) root:(shadow|root)$')) else 'FAIL' }}"
+          command: |
             stat -c '%n %a %U:%G' /etc/gshadow
-          output: "{{ (cek_7_1_7.stdout_lines + cek_7_1_7.stderr_lines) | default([]) }}"
-          harapan: "/etc/gshadow 640 root:shadow"
+          output: "{{ (check_7_1_7.stdout_lines + check_7_1_7.stderr_lines) | default([]) }}"
+          expected: "/etc/gshadow 640 root:shadow"
       tags: ["7.1.7"]
 
     # =================================================================
     # 7.2.2 Ensure /etc/shadow password fields are not empty
     # =================================================================
-    - name: "7.2.2 | Cek"
+    - name: "7.2.2 | Check"
       ansible.builtin.command: 'awk -F '':'' ''$2 == "" {print $1}'' /etc/shadow'
-      register: cek_7_2_2
+      register: check_7_2_2
       changed_when: false
       failed_when: false
       check_mode: false
       tags: ["7.2.2"]
 
-    - name: "7.2.2 | Catat hasil"
+    - name: "7.2.2 | Record result"
       ansible.builtin.set_fact:
-        hasil: "{{ hasil + [poin] }}"
+        results: "{{ results + [control] }}"
       vars:
-        poin:
+        control:
           id: "7.2.2"
-          judul: "Ensure /etc/shadow password fields are not empty"
-          status: "{{ 'PASS' if (cek_7_2_2.stdout == '') else 'FAIL' }}"
-          perintah: |
+          title: "Ensure /etc/shadow password fields are not empty"
+          status: "{{ 'PASS' if (check_7_2_2.stdout == '') else 'FAIL' }}"
+          command: |
             awk -F ':' '$2 == "" {print $1}' /etc/shadow
-          output: "{{ (cek_7_2_2.stdout_lines + cek_7_2_2.stderr_lines) | default([]) }}"
-          harapan: "output kosong (tidak ada akun tanpa password)"
+          output: "{{ (check_7_2_2.stdout_lines + check_7_2_2.stderr_lines) | default([]) }}"
+          expected: "empty output (no accounts without a password)"
       tags: ["7.2.2"]
 
     # =================================================================
-    # LAPORAN
+    # REPORT
     # =================================================================
-    - name: Hitung jumlah PASS dan FAIL
+    - name: Count PASS and FAIL
       ansible.builtin.set_fact:
-        jumlah_pass: "{{ hasil | selectattr('status', 'equalto', 'PASS') | list | length }}"
-        jumlah_fail: "{{ hasil | selectattr('status', 'equalto', 'FAIL') | list | length }}"
+        pass_count: "{{ results | selectattr('status', 'equalto', 'PASS') | list | length }}"
+        fail_count: "{{ results | selectattr('status', 'equalto', 'FAIL') | list | length }}"
       tags: [always]
 
-    - name: LAPORAN - ringkasan
+    - name: REPORT - summary
       ansible.builtin.debug:
-        msg: "{{ ['RINGKASAN: ' ~ jumlah_pass ~ ' PASS, ' ~ jumlah_fail ~ ' FAIL dari ' ~ (hasil | length) ~ ' poin'] + baris }}"
+        msg: "{{ ['SUMMARY: ' ~ pass_count ~ ' PASS, ' ~ fail_count ~ ' FAIL out of ' ~ (results | length) ~ ' controls'] + lines }}"
       vars:
-        baris: "{% set l = [] %}{% for h in hasil %}{% set _ = l.append(h.status ~ ' | ' ~ h.id ~ ' | ' ~ h.judul) %}{% endfor %}{{ l }}"
+        lines: "{% set l = [] %}{% for h in results %}{% set _ = l.append(h.status ~ ' | ' ~ h.id ~ ' | ' ~ h.title) %}{% endfor %}{{ l }}"
       tags: [always]
 
-    - name: LAPORAN - detail per poin (perintah dan output)
+    - name: REPORT - details per control (command and output)
       ansible.builtin.debug:
         msg:
-          - "{{ item.status }} | {{ item.id }} | {{ item.judul }}"
-          - "PERINTAH:"
-          - "{{ item.perintah.splitlines() }}"
+          - "{{ item.status }} | {{ item.id }} | {{ item.title }}"
+          - "COMMAND:"
+          - "{{ item.command.splitlines() }}"
           - "OUTPUT:"
-          - "{{ item.output if item.output | length > 0 else ['(kosong)'] }}"
-          - "HARAPAN: {{ item.harapan }}"
-      loop: "{{ hasil }}"
+          - "{{ item.output if item.output | length > 0 else ['(empty)'] }}"
+          - "EXPECTED: {{ item.expected }}"
+      loop: "{{ results }}"
       loop_control:
         label: "{{ item.status }} {{ item.id }}"
       tags: [always]
 
-    - name: Simpan file laporan di server
+    - name: Save report file on the server
       ansible.builtin.copy:
         dest: "{{ report_path }}"
         mode: "0600"
         content: |
-          CIS Ubuntu 24.04 LTS v2.0.0 - Laporan Audit
+          CIS Ubuntu 24.04 LTS v2.0.0 - Audit Report
           Host    : {{ inventory_hostname }} ({{ ansible_facts['fqdn'] }})
           OS      : {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}
-          Tanggal : {{ ansible_facts['date_time']['date'] }} {{ ansible_facts['date_time']['time'] }}
-          Hasil   : {{ jumlah_pass }} PASS, {{ jumlah_fail }} FAIL dari {{ hasil | length }} poin
+          Date    : {{ ansible_facts['date_time']['date'] }} {{ ansible_facts['date_time']['time'] }}
+          Result  : {{ pass_count }} PASS, {{ fail_count }} FAIL out of {{ results | length }} controls
 
-          RINGKASAN
-          STATUS | ID        | JUDUL
+          SUMMARY
+          STATUS | ID        | TITLE
           -------+-----------+---------------------------------------------------------------
-          {% for h in hasil %}
-          {{ h.status }}   | {{ '%-9s' | format(h.id) }} | {{ h.judul }}
+          {% for h in results %}
+          {{ h.status }}   | {{ '%-9s' | format(h.id) }} | {{ h.title }}
           {% endfor %}
 
-          DETAIL PER POIN
-          {% for h in hasil %}
+          DETAILS PER CONTROL
+          {% for h in results %}
           ==========================================================================
-          [{{ h.status }}] {{ h.id }} - {{ h.judul }}
+          [{{ h.status }}] {{ h.id }} - {{ h.title }}
           --------------------------------------------------------------------------
-          Perintah:
-          {{ h.perintah | trim | indent(4, first=true) }}
+          Command:
+          {{ h.command | trim | indent(4, first=true) }}
           Output:
-          {% for o in (h.output if h.output | length > 0 else ['(kosong)']) %}
+          {% for o in (h.output if h.output | length > 0 else ['(empty)']) %}
               {{ o }}
           {% endfor %}
-          Harapan : {{ h.harapan }}
+          Expected: {{ h.expected }}
 
           {% endfor %}
       check_mode: false
       tags: [always]
 
-    - name: Kirim ringkasan ke tab Artifacts AWX
+    - name: Send summary to the AWX Artifacts tab
       ansible.builtin.set_stats:
         data:
-          cis_audit: "{{ {inventory_hostname: ringkasan} }}"
+          cis_audit: "{{ {inventory_hostname: summary} }}"
         aggregate: true
       vars:
-        ringkasan:
-          pass: "{{ jumlah_pass | int }}"
-          fail: "{{ jumlah_fail | int }}"
-          poin_fail: "{{ hasil | selectattr('status', 'equalto', 'FAIL') | map(attribute='id') | list }}"
+        summary:
+          pass: "{{ pass_count | int }}"
+          fail: "{{ fail_count | int }}"
+          failed_controls: "{{ results | selectattr('status', 'equalto', 'FAIL') | map(attribute='id') | list }}"
       tags: [always]
