@@ -7,6 +7,15 @@
   become: true
 
   vars:
+    # 1.6.10: warning text for /etc/issue (console) and /etc/issue.net (remote).
+    # Do not include OS name/version or escape codes like \m \r \s \v.
+    warning_text: |
+      ************************************************************
+      WARNING: Authorized users only.
+      All activity on this system is monitored and logged.
+      Unauthorized access is prohibited and may be prosecuted.
+      ************************************************************
+
     # 4.1.2: firewall rules, one per line (same syntax as "ufw allow ...").
     # SSH must stay in the list, otherwise AWX loses access.
     ufw_rules:
@@ -23,9 +32,19 @@
     # =================================================================
     # 1.6.10 Ensure access to sshd warning banner is configured
     # =================================================================
-    - name: "1.6.10 | /etc/issue.net 0644 root:root"
-      ansible.builtin.file:
-        path: /etc/issue.net
+    - name: "1.6.10 | Warning text in /etc/issue (0644 root:root)"
+      ansible.builtin.copy:
+        dest: /etc/issue
+        content: "{{ warning_text }}"
+        owner: root
+        group: root
+        mode: "0644"
+      tags: ["1.6.10"]
+
+    - name: "1.6.10 | Warning text in /etc/issue.net (0644 root:root)"
+      ansible.builtin.copy:
+        dest: /etc/issue.net
+        content: "{{ warning_text }}"
         owner: root
         group: root
         mode: "0644"
