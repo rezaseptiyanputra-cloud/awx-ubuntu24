@@ -1,0 +1,44 @@
+---
+# Sets one value in the local security policy ([System Access] section) with secedit.
+# Used by cis_win2022.yml for the password policy and Guest account controls.
+# Input: secpol_cis_id (e.g. 1.1.1), secpol_key (e.g. PasswordHistorySize), secpol_value (e.g. 24)
+
+- name: "{{ secpol_cis_id ~ ' | Local security policy ' ~ secpol_key ~ ' = ' ~ secpol_value }}"
+  ansible.windows.win_powershell:
+    script: |
+      [CmdletBinding(SupportsShouldProcess)]
+      param ()
+      $Ansible.Changed = $false
+      $key  = '{{ secpol_key }}'
+      $want = '{{ secpol_value }}'
+
+      # Read the current value
+      $export = "$env:TEMP\cis_secpol_export.inf"
+      secedit /export /cfg $export /areas SECURITYPOLICY | Out-Null
+      $line = Select-String -Path $export -Pattern "^$key\s*=" | Select-Object -First 1
+      $current = if ($line) { ($line.Line -split '=', 2)[1].Trim().Trim('"') } else { '' }
+      Remove-Item $export -ErrorAction SilentlyContinue
+
+      # Apply the new value only if it is different
+      if ($current -ne $want) {
+          if (-not $Ansible.CheckMode) {
+              $value = if ($key -like 'New*Name') { "`"$want`"" } else { $want }
+              $cfg = "$env:TEMP\cis_secpol_apply.inf"
+              $db  = "$env:TEMP\cis_secpol_apply.sdb"
+              @(
+                  '[Unicode]'
+                  'Unicode=yes'
+                  '[System Access]'
+                  "$key = $value"
+                  '[Version]'
+                  'signature="$CHICAGO$"'
+                  'Revision=1'
+              ) | Set-Content -Path $cfg -Encoding Unicode
+              secedit /configure /db $db /cfg $cfg /areas SECURITYPOLICY | Out-Null
+              $rc = $LASTEXITCODE
+              Remove-Item $cfg, $db, "$env:TEMP\cis_secpol_apply.jfm" -ErrorAction SilentlyContinue
+              if ($rc -ne 0) { throw "secedit /configure failed with exit code $rc" }
+          }
+          $Ansible.Changed = $true
+      }
+      $Ansible.Result = "${key}: '$current' -> '$want'"

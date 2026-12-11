@@ -46,40 +46,44 @@
     # 1.1.1 Ensure 'Enforce password history' is set to '24 or more password(s)'
     # =================================================================
     - name: "1.1.1 | Enforce password history = 24"
-      community.windows.win_security_policy:
-        section: System Access
-        key: PasswordHistorySize
-        value: "{{ password_history }}"
+      ansible.builtin.import_tasks: tasks/set_secpol.yml
+      vars:
+        secpol_cis_id: "1.1.1"
+        secpol_key: PasswordHistorySize
+        secpol_value: "{{ password_history }}"
       tags: ["1.1.1"]
 
     # =================================================================
     # 1.1.4 Ensure 'Minimum password length' is set to '14 or more character(s)'
     # =================================================================
     - name: "1.1.4 | Minimum password length = 14"
-      community.windows.win_security_policy:
-        section: System Access
-        key: MinimumPasswordLength
-        value: "{{ password_minlen }}"
+      ansible.builtin.import_tasks: tasks/set_secpol.yml
+      vars:
+        secpol_cis_id: "1.1.4"
+        secpol_key: MinimumPasswordLength
+        secpol_value: "{{ password_minlen }}"
       tags: ["1.1.4"]
 
     # =================================================================
     # 1.1.5 Ensure 'Password must meet complexity requirements' is set to 'Enabled'
     # =================================================================
     - name: "1.1.5 | Password must meet complexity requirements = Enabled"
-      community.windows.win_security_policy:
-        section: System Access
-        key: PasswordComplexity
-        value: 1
+      ansible.builtin.import_tasks: tasks/set_secpol.yml
+      vars:
+        secpol_cis_id: "1.1.5"
+        secpol_key: PasswordComplexity
+        secpol_value: 1
       tags: ["1.1.5"]
 
     # =================================================================
     # 2.3.1.1 Ensure 'Accounts: Guest account status' is set to 'Disabled' (MS only)
     # =================================================================
     - name: "2.3.1.1 | Accounts: Guest account status = Disabled"
-      community.windows.win_security_policy:
-        section: System Access
-        key: EnableGuestAccount
-        value: 0
+      ansible.builtin.import_tasks: tasks/set_secpol.yml
+      vars:
+        secpol_cis_id: "2.3.1.1"
+        secpol_key: EnableGuestAccount
+        secpol_value: 0
       tags: ["2.3.1.1"]
 
     # =================================================================
@@ -98,10 +102,11 @@
     # 2.3.1.4 Configure 'Accounts: Rename guest account'
     # =================================================================
     - name: "2.3.1.4 | Accounts: Rename guest account"
-      community.windows.win_security_policy:
-        section: System Access
-        key: NewGuestName
-        value: "{{ guest_account_name }}"
+      ansible.builtin.import_tasks: tasks/set_secpol.yml
+      vars:
+        secpol_cis_id: "2.3.1.4"
+        secpol_key: NewGuestName
+        secpol_value: "{{ guest_account_name }}"
       tags: ["2.3.1.4"]
 
     # =================================================================
