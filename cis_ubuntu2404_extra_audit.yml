@@ -1,0 +1,239 @@
+---
+# CIS Ubuntu 24.04 LTS Benchmark v2.0.0 - hardening AUDIT - extra controls
+# This playbook ONLY READS the configuration; it does not change any setting.
+# Output:
+#   1. PASS/FAIL report in the job output ("REPORT" tasks)
+#   2. Report file on every server: {{ report_path }}
+#   3. Summary in the "Artifacts" tab of the AWX job details
+# Controls can be run individually with tags, e.g. --tags 5.1.20
+
+- name: Audit CIS Ubuntu 24.04 - extra controls
+  hosts: all
+  become: true
+
+  vars:
+    report_path: /var/log/cis_audit_report_extra.txt
+
+  pre_tasks:
+    # =================================================================
+    # OS FILTER: this playbook is for Ubuntu 24.04 only.
+    # Hosts running another OS are skipped (nothing is changed); other hosts continue.
+    # =================================================================
+    - name: "OS FILTER | Check whether host is Ubuntu 24.04"
+      ansible.builtin.debug:
+        msg: >-
+          SKIPPED: {{ inventory_hostname }} is running
+          {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}.
+          This playbook is for Ubuntu 24.04 only.
+      when: not (ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_version'] == '24.04')
+      tags: [always]
+
+    - name: "OS FILTER | Stop processing hosts that are not Ubuntu 24.04"
+      ansible.builtin.meta: end_host
+      when: not (ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_version'] == '24.04')
+      tags: [always]
+
+  tasks:
+
+    - name: Initialise results list
+      ansible.builtin.set_fact:
+        results: []
+      tags: [always]
+
+    # =================================================================
+    # 1.6.10 Ensure access to sshd warning banner is configured
+    # =================================================================
+    - name: "1.6.10 | Check"
+      ansible.builtin.command: 'stat -c ''%n %a %U:%G'' /etc/issue.net'
+      register: check_1_6_10
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      tags: ["1.6.10"]
+
+    - name: "1.6.10 | Record result"
+      ansible.builtin.set_fact:
+        results: "{{ results + [control] }}"
+      vars:
+        control:
+          id: "1.6.10"
+          title: "Ensure access to sshd warning banner is configured"
+          status: "{{ 'PASS' if (check_1_6_10.stdout is match('^\\S+ (0|400|440|444|600|640|644) root:root$')) else 'FAIL' }}"
+          command: |
+            stat -c '%n %a %U:%G' /etc/issue.net
+          output: "{{ (check_1_6_10.stdout_lines + check_1_6_10.stderr_lines) | default([]) }}"
+          expected: "/etc/issue.net 644 (or stricter) root:root"
+      tags: ["1.6.10"]
+
+    # =================================================================
+    # 4.1.1 Ensure ufw is installed
+    # =================================================================
+    - name: "4.1.1 | Check"
+      ansible.builtin.command: 'dpkg-query -W -f=''${Package} ${Version} ${db:Status-Status}\n'' ufw'
+      register: check_4_1_1
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      tags: ["4.1.1"]
+
+    - name: "4.1.1 | Record result"
+      ansible.builtin.set_fact:
+        results: "{{ results + [control] }}"
+      vars:
+        control:
+          id: "4.1.1"
+          title: "Ensure ufw is installed"
+          status: "{{ 'PASS' if (check_4_1_1.stdout_lines | select('search', ' installed$') | list | length == 1) else 'FAIL' }}"
+          command: |
+            dpkg-query -W -f='${Package} ${Version} ${db:Status-Status}\n' ufw
+          output: "{{ (check_4_1_1.stdout_lines + check_4_1_1.stderr_lines) | default([]) }}"
+          expected: "ufw with status installed"
+      tags: ["4.1.1"]
+
+    # =================================================================
+    # 4.1.2 Ensure ufw service is configured
+    # =================================================================
+    - name: "4.1.2 | Check"
+      ansible.builtin.shell: |
+        set -o pipefail
+        echo "is-enabled: $(systemctl is-enabled ufw.service 2>&1)"
+        echo "is-active: $(systemctl is-active ufw.service 2>&1)"
+        ufw status verbose 2>&1 || true
+      args:
+        executable: /bin/bash
+      register: check_4_1_2
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      tags: ["4.1.2"]
+
+    - name: "4.1.2 | Record result"
+      ansible.builtin.set_fact:
+        results: "{{ results + [control] }}"
+      vars:
+        control:
+          id: "4.1.2"
+          title: "Ensure ufw service is configured"
+          status: >-
+            {{ 'PASS' if (
+              'is-enabled: enabled' in check_4_1_2.stdout_lines
+              and 'is-active: active' in check_4_1_2.stdout_lines
+              and 'Status: active' in check_4_1_2.stdout_lines
+            ) else 'FAIL' }}
+          command: |
+            echo "is-enabled: $(systemctl is-enabled ufw.service 2>&1)"
+            echo "is-active: $(systemctl is-active ufw.service 2>&1)"
+            ufw status verbose 2>&1 || true
+          output: "{{ (check_4_1_2.stdout_lines + check_4_1_2.stderr_lines) | default([]) }}"
+          expected: "is-enabled: enabled, is-active: active, Status: active"
+      tags: ["4.1.2"]
+
+    # =================================================================
+    # 5.2.2 Ensure sudo commands use pty
+    # =================================================================
+    - name: "5.2.2 | Check"
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -rHPi '^\h*Defaults[^#\n\r]*\buse_pty\b' /etc/sudoers /etc/sudoers.d/ || true
+      args:
+        executable: /bin/bash
+      register: check_5_2_2
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      tags: ["5.2.2"]
+
+    - name: "5.2.2 | Record result"
+      ansible.builtin.set_fact:
+        results: "{{ results + [control] }}"
+      vars:
+        control:
+          id: "5.2.2"
+          title: "Ensure sudo commands use pty"
+          status: >-
+            {{ 'PASS' if (
+              check_5_2_2.stdout_lines | select('search', '(?<!!)use_pty') | list | length > 0
+              and check_5_2_2.stdout_lines | select('search', '!use_pty') | list | length == 0
+            ) else 'FAIL' }}
+          command: |
+            grep -rHPi '^\h*Defaults[^#\n\r]*\buse_pty\b' /etc/sudoers /etc/sudoers.d/ || true
+          output: "{{ (check_5_2_2.stdout_lines + check_5_2_2.stderr_lines) | default([]) }}"
+          expected: "Defaults use_pty present and no !use_pty"
+      tags: ["5.2.2"]
+
+    # =================================================================
+    # REPORT
+    # =================================================================
+    - name: Count PASS and FAIL
+      ansible.builtin.set_fact:
+        pass_count: "{{ results | selectattr('status', 'equalto', 'PASS') | list | length }}"
+        fail_count: "{{ results | selectattr('status', 'equalto', 'FAIL') | list | length }}"
+      tags: [always]
+
+    - name: REPORT - summary
+      ansible.builtin.debug:
+        msg: "{{ ['SUMMARY: ' ~ pass_count ~ ' PASS, ' ~ fail_count ~ ' FAIL out of ' ~ (results | length) ~ ' controls'] + lines }}"
+      vars:
+        lines: "{% set l = [] %}{% for h in results %}{% set _ = l.append(h.status ~ ' | ' ~ h.id ~ ' | ' ~ h.title) %}{% endfor %}{{ l }}"
+      tags: [always]
+
+    - name: REPORT - details per control (command and output)
+      ansible.builtin.debug:
+        msg:
+          - "{{ item.status }} | {{ item.id }} | {{ item.title }}"
+          - "COMMAND:"
+          - "{{ item.command.splitlines() }}"
+          - "OUTPUT:"
+          - "{{ item.output if item.output | length > 0 else ['(empty)'] }}"
+          - "EXPECTED: {{ item.expected }}"
+      loop: "{{ results }}"
+      loop_control:
+        label: "{{ item.status }} {{ item.id }}"
+      tags: [always]
+
+    - name: Save report file on the server
+      ansible.builtin.copy:
+        dest: "{{ report_path }}"
+        mode: "0600"
+        content: |
+          CIS Ubuntu 24.04 LTS v2.0.0 - Audit Report - extra controls
+          Host    : {{ inventory_hostname }} ({{ ansible_facts['fqdn'] }})
+          OS      : {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}
+          Date    : {{ ansible_facts['date_time']['date'] }} {{ ansible_facts['date_time']['time'] }}
+          Result  : {{ pass_count }} PASS, {{ fail_count }} FAIL out of {{ results | length }} controls
+
+          SUMMARY
+          STATUS | ID        | TITLE
+          -------+-----------+---------------------------------------------------------------
+          {% for h in results %}
+          {{ h.status }}   | {{ '%-9s' | format(h.id) }} | {{ h.title }}
+          {% endfor %}
+
+          DETAILS PER CONTROL
+          {% for h in results %}
+          ==========================================================================
+          [{{ h.status }}] {{ h.id }} - {{ h.title }}
+          --------------------------------------------------------------------------
+          Command:
+          {{ h.command | trim | indent(4, first=true) }}
+          Output:
+          {% for o in (h.output if h.output | length > 0 else ['(empty)']) %}
+              {{ o }}
+          {% endfor %}
+          Expected: {{ h.expected }}
+
+          {% endfor %}
+      check_mode: false
+      tags: [always]
+
+    - name: Send summary to the AWX Artifacts tab
+      ansible.builtin.set_stats:
+        data:
+          cis_audit_extra: "{{ {inventory_hostname: summary} }}"
+        aggregate: true
+      vars:
+        summary:
+          pass: "{{ pass_count | int }}"
+          fail: "{{ fail_count | int }}"
+          failed_controls: "{{ results | selectattr('status', 'equalto', 'FAIL') | map(attribute='id') | list }}"
+      tags: [always]

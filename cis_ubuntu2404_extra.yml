@@ -1,0 +1,92 @@
+---
+# CIS Ubuntu 24.04 LTS Benchmark v2.0.0 - extra controls
+# One block = one CIS control, tagged with its CIS ID (AWX: Job Tags).
+
+- name: Hardening CIS Ubuntu 24.04 - extra controls
+  hosts: all
+  become: true
+
+  vars:
+    # 4.1.2: firewall rules, one per line (same syntax as "ufw allow ...").
+    # SSH must stay in the list, otherwise AWX loses access.
+    ufw_rules:
+      - "22/tcp"
+
+  pre_tasks:
+    - name: "OS FILTER | Skip hosts that are not Ubuntu 24.04"
+      ansible.builtin.meta: end_host
+      when: not (ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_version'] == '24.04')
+      tags: [always]
+
+  tasks:
+
+    # =================================================================
+    # 1.6.10 Ensure access to sshd warning banner is configured
+    # =================================================================
+    - name: "1.6.10 | /etc/issue.net 0644 root:root"
+      ansible.builtin.file:
+        path: /etc/issue.net
+        owner: root
+        group: root
+        mode: "0644"
+      tags: ["1.6.10"]
+
+    # =================================================================
+    # 4.1.1 Ensure ufw is installed
+    # =================================================================
+    - name: "4.1.1 | Install ufw"
+      ansible.builtin.apt:
+        name: ufw
+        state: present
+      tags: ["4.1.1"]
+
+    # =================================================================
+    # 4.1.2 Ensure ufw service is configured
+    # Rules are added first, then ufw is enabled.
+    # =================================================================
+    - name: "4.1.2 | Add firewall rules"
+      ansible.builtin.command: "ufw allow {{ item }}"
+      loop: "{{ ufw_rules }}"
+      register: ufw_add
+      changed_when: "'Skipping' not in ufw_add.stdout"
+      tags: ["4.1.2"]
+
+    - name: "4.1.2 | Enable and start ufw.service"
+      ansible.builtin.systemd_service:
+        name: ufw
+        masked: false
+        enabled: true
+        state: started
+      tags: ["4.1.2"]
+
+    - name: "4.1.2 | Check ufw status"
+      ansible.builtin.command: ufw status
+      register: ufw_status
+      changed_when: false
+      check_mode: false
+      tags: ["4.1.2"]
+
+    - name: "4.1.2 | Enable ufw"
+      ansible.builtin.command: ufw --force enable
+      when: "'Status: active' not in ufw_status.stdout"
+      changed_when: true
+      tags: ["4.1.2"]
+
+    # =================================================================
+    # 5.2.2 Ensure sudo commands use pty
+    # =================================================================
+    - name: "5.2.2 | Add 'Defaults use_pty' to /etc/sudoers"
+      ansible.builtin.lineinfile:
+        path: /etc/sudoers
+        regexp: '^\s*Defaults\s+use_pty'
+        line: Defaults use_pty
+        validate: visudo -cf %s
+      tags: ["5.2.2"]
+
+    - name: "5.2.2 | Remove '!use_pty' from /etc/sudoers"
+      ansible.builtin.lineinfile:
+        path: /etc/sudoers
+        regexp: '!use_pty'
+        state: absent
+        validate: visudo -cf %s
+      tags: ["5.2.2"]
