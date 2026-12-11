@@ -46,7 +46,9 @@
     - name: "1.6.10 | Check"
       ansible.builtin.shell: |
         set -o pipefail
+        mkdir -p /run/sshd
         stat -c '%n %a %U:%G' /etc/issue /etc/issue.net
+        sshd -T 2>/dev/null | grep -i '^banner '
         echo '--- /etc/issue.net ---'
         cat /etc/issue.net
       args:
@@ -70,11 +72,13 @@
               and check_1_6_10.stdout_lines[:2] | reject('match', '^\S+ (0|400|440|444|600|640|644) root:root$') | list | length == 0
             ) else 'FAIL' }}
           command: |
+            mkdir -p /run/sshd
             stat -c '%n %a %U:%G' /etc/issue /etc/issue.net
+            sshd -T 2>/dev/null | grep -i '^banner '
             echo '--- /etc/issue.net ---'
             cat /etc/issue.net
           output: "{{ (check_1_6_10.stdout_lines + check_1_6_10.stderr_lines) | default([]) }}"
-          expected: "/etc/issue and /etc/issue.net 644 (or stricter) root:root, with warning text"
+          expected: "/etc/issue and /etc/issue.net 644 (or stricter) root:root, banner /etc/issue.net, with warning text"
       tags: ["1.6.10"]
 
     # =================================================================

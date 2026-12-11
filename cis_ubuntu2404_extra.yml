@@ -50,6 +50,16 @@
         mode: "0644"
       tags: ["1.6.10"]
 
+    - name: "1.6.5 | Show /etc/issue.net before SSH login (Banner /etc/issue.net)"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config.d/00-cis.conf
+        regexp: '^Banner'
+        line: Banner /etc/issue.net
+        create: true
+        mode: "0600"
+      notify: Restart ssh
+      tags: ["1.6.10"]
+
     # =================================================================
     # 4.1.1 Ensure ufw is installed
     # =================================================================
@@ -109,3 +119,9 @@
         state: absent
         validate: visudo -cf %s
       tags: ["5.2.2"]
+
+  # Handlers run at the end of the play, only if a task notified them
+  handlers:
+    - name: Restart ssh
+      ansible.builtin.shell: mkdir -p /run/sshd && sshd -t && systemctl restart ssh
+      changed_when: true
