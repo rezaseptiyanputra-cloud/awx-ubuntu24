@@ -1,0 +1,252 @@
+---
+# CIS Microsoft Windows Server 2022 Benchmark - selected controls (local policy)
+# One block = one CIS control. Every task is tagged with its CIS ID,
+# so controls can be run individually (AWX: Job Tags, CLI: --tags 1.1.1).
+#
+# Target: member servers and standalone servers.
+# Domain controllers are skipped (their password policy comes from the domain).
+# A domain GPO with the same setting overrides the local value.
+
+- name: Hardening CIS Windows Server 2022
+  hosts: all
+
+  # Default values. In AWX they can be overridden via Survey or Extra Variables.
+  vars:
+    password_history: 24
+    password_minlen: 14
+    guest_account_name: lcl_acct01
+
+  pre_tasks:
+    # =================================================================
+    # OS FILTER: Windows Server 2022 member/standalone servers only.
+    # Other hosts are skipped (nothing is changed); other hosts continue.
+    # =================================================================
+    - name: "OS FILTER | Check whether host is a Windows Server 2022 member/standalone server"
+      ansible.builtin.debug:
+        msg: >-
+          SKIPPED: {{ inventory_hostname }} is
+          {{ ansible_facts['distribution'] | default('unknown OS') }}
+          ({{ ansible_facts['windows_domain_role'] | default('unknown role') }}).
+          This playbook is for Windows Server 2022 member/standalone servers only.
+      when: >-
+        'Windows Server 2022' not in (ansible_facts['distribution'] | default(''))
+        or (ansible_facts['windows_domain_role'] | default('')) is search('domain controller')
+      tags: [always]
+
+    - name: "OS FILTER | Stop processing hosts that do not match"
+      ansible.builtin.meta: end_host
+      when: >-
+        'Windows Server 2022' not in (ansible_facts['distribution'] | default(''))
+        or (ansible_facts['windows_domain_role'] | default('')) is search('domain controller')
+      tags: [always]
+
+  tasks:
+
+    # =================================================================
+    # 1.1.1 Ensure 'Enforce password history' is set to '24 or more password(s)'
+    # =================================================================
+    - name: "1.1.1 | Enforce password history = 24"
+      community.windows.win_security_policy:
+        section: System Access
+        key: PasswordHistorySize
+        value: "{{ password_history }}"
+      tags: ["1.1.1"]
+
+    # =================================================================
+    # 1.1.4 Ensure 'Minimum password length' is set to '14 or more character(s)'
+    # =================================================================
+    - name: "1.1.4 | Minimum password length = 14"
+      community.windows.win_security_policy:
+        section: System Access
+        key: MinimumPasswordLength
+        value: "{{ password_minlen }}"
+      tags: ["1.1.4"]
+
+    # =================================================================
+    # 1.1.5 Ensure 'Password must meet complexity requirements' is set to 'Enabled'
+    # =================================================================
+    - name: "1.1.5 | Password must meet complexity requirements = Enabled"
+      community.windows.win_security_policy:
+        section: System Access
+        key: PasswordComplexity
+        value: 1
+      tags: ["1.1.5"]
+
+    # =================================================================
+    # 2.3.1.1 Ensure 'Accounts: Guest account status' is set to 'Disabled' (MS only)
+    # =================================================================
+    - name: "2.3.1.1 | Accounts: Guest account status = Disabled"
+      community.windows.win_security_policy:
+        section: System Access
+        key: EnableGuestAccount
+        value: 0
+      tags: ["2.3.1.1"]
+
+    # =================================================================
+    # 2.3.1.2 Ensure 'Accounts: Limit local account use of blank passwords
+    #         to console logon only' is set to 'Enabled'
+    # =================================================================
+    - name: "2.3.1.2 | Limit local account use of blank passwords to console logon only = Enabled"
+      ansible.windows.win_regedit:
+        path: HKLM:\SYSTEM\CurrentControlSet\Control\Lsa
+        name: LimitBlankPasswordUse
+        data: 1
+        type: dword
+      tags: ["2.3.1.2"]
+
+    # =================================================================
+    # 2.3.1.4 Configure 'Accounts: Rename guest account'
+    # =================================================================
+    - name: "2.3.1.4 | Accounts: Rename guest account"
+      community.windows.win_security_policy:
+        section: System Access
+        key: NewGuestName
+        value: "{{ guest_account_name }}"
+      tags: ["2.3.1.4"]
+
+    # =================================================================
+    # 2.3.2.2 Ensure 'Audit: Shut down system immediately if unable to
+    #         log security audits' is set to 'Disabled'
+    # =================================================================
+    - name: "2.3.2.2 | Audit: Shut down system immediately if unable to log security audits = Disabled"
+      ansible.windows.win_regedit:
+        path: HKLM:\SYSTEM\CurrentControlSet\Control\Lsa
+        name: CrashOnAuditFail
+        data: 0
+        type: dword
+      tags: ["2.3.2.2"]
+
+    # =================================================================
+    # 2.3.6.5 Ensure 'Domain member: Maximum machine account password age'
+    #         is set to '30 or fewer days, but not 0'
+    # =================================================================
+    - name: "2.3.6.5 | Domain member: Maximum machine account password age = 30"
+      ansible.windows.win_regedit:
+        path: HKLM:\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters
+        name: MaximumPasswordAge
+        data: 30
+        type: dword
+      tags: ["2.3.6.5"]
+
+    # =================================================================
+    # 18.5.11 Ensure 'MSS: (WarningLevel) Percentage threshold for the security
+    #         event log at which the system will generate a warning'
+    #         is set to 'Enabled: 90% or less'
+    # =================================================================
+    - name: "18.5.11 | MSS: (WarningLevel) security event log threshold = 90%"
+      ansible.windows.win_regedit:
+        path: HKLM:\SYSTEM\CurrentControlSet\Services\Eventlog\Security
+        name: WarningLevel
+        data: 90
+        type: dword
+      tags: ["18.5.11"]
+
+    # =================================================================
+    # 18.10.8.1 Ensure 'Disallow Autoplay for non-volume devices' is set to 'Enabled'
+    # =================================================================
+    - name: "18.10.8.1 | Disallow Autoplay for non-volume devices = Enabled"
+      ansible.windows.win_regedit:
+        path: HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer
+        name: NoAutoplayfornonVolume
+        data: 1
+        type: dword
+      tags: ["18.10.8.1"]
+
+    # =================================================================
+    # 18.10.8.3 Ensure 'Turn off Autoplay' is set to 'Enabled: All drives'
+    # =================================================================
+    - name: "18.10.8.3 | Turn off Autoplay = Enabled: All drives (255)"
+      ansible.windows.win_regedit:
+        path: HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer
+        name: NoDriveTypeAutoRun
+        data: 255
+        type: dword
+      tags: ["18.10.8.3"]
+
+    # =================================================================
+    # 18.10.26.1.2 Ensure 'Application: Specify the maximum log file size (KB)'
+    #              is set to 'Enabled: 32,768 or greater'
+    # =================================================================
+    - name: "18.10.26.1.2 | Application log maximum size = 32768 KB"
+      ansible.windows.win_regedit:
+        path: HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\Application
+        name: MaxSize
+        data: 32768
+        type: dword
+      tags: ["18.10.26.1.2"]
+
+    # =================================================================
+    # 18.10.26.2.2 Ensure 'Security: Specify the maximum log file size (KB)'
+    #              is set to 'Enabled: 196,608 or greater'
+    # =================================================================
+    - name: "18.10.26.2.2 | Security log maximum size = 196608 KB"
+      ansible.windows.win_regedit:
+        path: HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\Security
+        name: MaxSize
+        data: 196608
+        type: dword
+      tags: ["18.10.26.2.2"]
+
+    # =================================================================
+    # 18.10.26.3.2 Ensure 'Setup: Specify the maximum log file size (KB)'
+    #              is set to 'Enabled: 32,768 or greater'
+    # =================================================================
+    - name: "18.10.26.3.2 | Setup log maximum size = 32768 KB"
+      ansible.windows.win_regedit:
+        path: HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\Setup
+        name: MaxSize
+        data: 32768
+        type: dword
+      tags: ["18.10.26.3.2"]
+
+    # =================================================================
+    # 18.10.26.4.2 Ensure 'System: Specify the maximum log file size (KB)'
+    #              is set to 'Enabled: 32,768 or greater'
+    # =================================================================
+    - name: "18.10.26.4.2 | System log maximum size = 32768 KB"
+      ansible.windows.win_regedit:
+        path: HKLM:\SOFTWARE\Policies\Microsoft\Windows\EventLog\System
+        name: MaxSize
+        data: 32768
+        type: dword
+      tags: ["18.10.26.4.2"]
+
+    # =================================================================
+    # 19.7.5.2 Ensure 'Notify antivirus programs when opening attachments'
+    #          is set to 'Enabled'
+    # This is a USER setting, so it is written to every user profile:
+    # the Default profile (new users) and all existing local/domain profiles.
+    # =================================================================
+    - name: "19.7.5.2 | Notify antivirus programs when opening attachments = Enabled (all user profiles)"
+      ansible.windows.win_powershell:
+        script: |
+          $Ansible.Changed = $false
+          $subKey = 'Software\Microsoft\Windows\CurrentVersion\Policies\Attachments'
+          $profiles = @([pscustomobject]@{ SID = 'DEFAULT'; LocalPath = "$env:SystemDrive\Users\Default" })
+          $profiles += @(Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and $_.SID -like 'S-1-5-21-*' })
+
+          foreach ($p in $profiles) {
+              $isLoaded = Test-Path "Registry::HKEY_USERS\$($p.SID)"
+              $hive = "HKEY_USERS\$($p.SID)"
+              if (-not $isLoaded) {
+                  $ntuser = Join-Path $p.LocalPath 'NTUSER.DAT'
+                  if (-not (Test-Path $ntuser)) { continue }
+                  $hive = 'HKEY_USERS\CIS_TEMP'
+                  reg.exe load $hive $ntuser | Out-Null
+              }
+
+              $key = "Registry::$hive\$subKey"
+              $current = (Get-ItemProperty -Path $key -Name ScanWithAntiVirus -ErrorAction SilentlyContinue).ScanWithAntiVirus
+              if ($current -ne 3) {
+                  New-Item -Path $key -Force | Out-Null
+                  New-ItemProperty -Path $key -Name ScanWithAntiVirus -Value 3 -PropertyType DWord -Force | Out-Null
+                  $Ansible.Changed = $true
+              }
+
+              if (-not $isLoaded) {
+                  [gc]::Collect()
+                  Start-Sleep -Milliseconds 500
+                  reg.exe unload $hive | Out-Null
+              }
+          }
+      tags: ["19.7.5.2"]
