@@ -46,6 +46,14 @@ Kalau repo Git-nya private, buat juga credential type **Source Control**.
 | Lama lock dalam detik (≥900) | `lockout_time` | Integer | 900 |
 | Panjang minimal password (≥14) | `password_minlen` | Integer (min 14) | 14 |
 
+## Menjalankan per poin CIS
+Setiap task diberi tag sesuai ID CIS. Di Job Template, isi kolom **Job Tags**:
+- Satu poin: `5.1.20`
+- Beberapa poin: `5.1.10,5.1.11,5.1.20`
+- Kosongkan untuk menjalankan semua poin
+
+Untuk mengecualikan poin tertentu, isi **Skip Tags** (contoh: `5.1.20`).
+
 ## Urutan menjalankan
 1. Launch dengan Job Type **Check** ke 1 server tes → baca task yang `changed`
 2. Ganti ke **Run** → jalankan ke server tes
@@ -55,7 +63,7 @@ Kalau repo Git-nya private, buat juga credential type **Source Control**.
 ## Arti hasil
 - **changed**: setting diubah oleh playbook
 - **ok**: setting sudah sesuai CIS
-- Task **"Hasil cek akun"** dan **"Hasil cek /etc/sudoers.d"**: kalau list-nya kosong `[]` berarti aman. Kalau ada isinya, perbaiki manual
+- Task **"Hasil"** di poin 5.2.5 dan 5.4.2.x: kalau list-nya kosong `[]` berarti aman. Kalau ada isinya, perbaiki manual
 
 ## Daftar kontrol
 | Bagian | Kontrol CIS |
@@ -63,7 +71,7 @@ Kalau repo Git-nya private, buat juga credential type **Source Control**.
 | Paket | 1.3.1.1, 5.2.1 |
 | SSH | 5.1.2, 5.1.3, 5.1.10, 5.1.11, 5.1.14, 5.1.19, 5.1.20, 5.1.22 |
 | Sudo | 5.2.5 |
-| Password & lockout | 5.3.2.4, 5.3.3.1.1, 5.3.3.1.2, 5.3.3.2.2, 5.3.3.2.6, 5.3.3.2.7 |
+| Password & lockout | 5.3.2.4, 5.3.3.1.1, 5.3.3.1.2, 5.3.3.2.2, 5.3.3.2.6, 5.3.3.2.7 (+ prasyarat 5.3.2.2 dan 5.3.2.3, ikut jalan otomatis dengan tag-nya) |
 | Akun root (cek saja) | 5.4.2.1, 5.4.2.2, 5.4.2.3 |
 | Logging | 6.1.1.1.1, 6.1.1.1.6, 6.1.1.1.7 |
 | Permission file | 7.1.1, 7.1.3, 7.1.5, 7.1.7 |

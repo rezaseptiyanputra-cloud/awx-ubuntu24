@@ -1,7 +1,7 @@
 ---
 # CIS Ubuntu 24.04 LTS Benchmark v2.0.0 - kontrol terpilih
-# Bisa dijalankan dari AWX (Job Template) atau dari CLI:
-#   ansible-playbook -i inventory.ini cis_ubuntu2404.yml --check --diff
+# Satu blok = satu poin CIS. Setiap task diberi tag ID CIS,
+# jadi bisa dijalankan per poin (AWX: Job Tags, CLI: --tags 5.1.20).
 
 - name: Hardening CIS Ubuntu 24.04
   hosts: all
@@ -17,69 +17,151 @@
 
   tasks:
 
-    # ---------------------------------------------------------------
-    # 1. PAKET
-    # ---------------------------------------------------------------
-    - name: "1.3.1.1, 5.2.1 | Install apparmor, sudo, pwquality"
+    # =================================================================
+    # 1.3.1.1 Ensure apparmor packages are installed
+    # =================================================================
+    - name: "1.3.1.1 | Install apparmor dan apparmor-utils"
       ansible.builtin.apt:
         name:
           - apparmor
           - apparmor-utils
-          - sudo
-          - libpam-pwquality
         state: present
         update_cache: true
+      tags: ["1.3.1.1"]
 
-    # ---------------------------------------------------------------
-    # 2. SSH
-    # ---------------------------------------------------------------
-    - name: "5.1.2 | Permission SSH private host key = 0600"
+    # =================================================================
+    # 5.1.2 Ensure access to SSH private host key files is configured
+    # =================================================================
+    - name: "5.1.2 | Set permission SSH private host key (0600 root:root)"
       ansible.builtin.shell: chmod 0600 /etc/ssh/ssh_host_*_key && chown root:root /etc/ssh/ssh_host_*_key
       changed_when: false
+      tags: ["5.1.2"]
 
-    - name: "5.1.3 | Permission SSH public host key = 0644"
+    # =================================================================
+    # 5.1.3 Ensure access to SSH public host key files is configured
+    # =================================================================
+    - name: "5.1.3 | Set permission SSH public host key (0644 root:root)"
       ansible.builtin.shell: chmod 0644 /etc/ssh/ssh_host_*_key.pub && chown root:root /etc/ssh/ssh_host_*_key.pub
       changed_when: false
+      tags: ["5.1.3"]
 
-    - name: "5.1.10 s/d 5.1.22 | Konfigurasi sshd"
-      ansible.builtin.copy:
-        dest: /etc/ssh/sshd_config.d/00-cis.conf
+    # =================================================================
+    # 5.1.10 Ensure sshd HostbasedAuthentication is disabled
+    # =================================================================
+    - name: "5.1.10 | HostbasedAuthentication no"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config.d/00-cis.conf
+        regexp: '^HostbasedAuthentication'
+        line: HostbasedAuthentication no
+        create: true
         mode: "0600"
-        content: |
-          HostbasedAuthentication no
-          IgnoreRhosts yes
-          LogLevel {{ ssh_loglevel }}
-          PermitEmptyPasswords no
-          PermitRootLogin no
-          UsePAM yes
-      notify:
-        - Cek konfigurasi sshd
-        - Restart ssh
+      notify: Restart ssh
+      tags: ["5.1.10"]
 
-    # ---------------------------------------------------------------
-    # 3. SUDO
-    # ---------------------------------------------------------------
+    # =================================================================
+    # 5.1.11 Ensure sshd IgnoreRhosts is enabled
+    # =================================================================
+    - name: "5.1.11 | IgnoreRhosts yes"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config.d/00-cis.conf
+        regexp: '^IgnoreRhosts'
+        line: IgnoreRhosts yes
+        create: true
+        mode: "0600"
+      notify: Restart ssh
+      tags: ["5.1.11"]
+
+    # =================================================================
+    # 5.1.14 Ensure sshd LogLevel is configured
+    # =================================================================
+    - name: "5.1.14 | LogLevel VERBOSE / INFO"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config.d/00-cis.conf
+        regexp: '^LogLevel'
+        line: "LogLevel {{ ssh_loglevel }}"
+        create: true
+        mode: "0600"
+      notify: Restart ssh
+      tags: ["5.1.14"]
+
+    # =================================================================
+    # 5.1.19 Ensure sshd PermitEmptyPasswords is disabled
+    # =================================================================
+    - name: "5.1.19 | PermitEmptyPasswords no"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config.d/00-cis.conf
+        regexp: '^PermitEmptyPasswords'
+        line: PermitEmptyPasswords no
+        create: true
+        mode: "0600"
+      notify: Restart ssh
+      tags: ["5.1.19"]
+
+    # =================================================================
+    # 5.1.20 Ensure sshd PermitRootLogin is disabled
+    # PENTING: setelah ini root tidak bisa login SSH.
+    # Pastikan credential AWX memakai user biasa + sudo.
+    # =================================================================
+    - name: "5.1.20 | PermitRootLogin no"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config.d/00-cis.conf
+        regexp: '^PermitRootLogin'
+        line: PermitRootLogin no
+        create: true
+        mode: "0600"
+      notify: Restart ssh
+      tags: ["5.1.20"]
+
+    # =================================================================
+    # 5.1.22 Ensure sshd UsePAM is enabled
+    # =================================================================
+    - name: "5.1.22 | UsePAM yes"
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config.d/00-cis.conf
+        regexp: '^UsePAM'
+        line: UsePAM yes
+        create: true
+        mode: "0600"
+      notify: Restart ssh
+      tags: ["5.1.22"]
+
+    # =================================================================
+    # 5.2.1 Ensure sudo is installed
+    # =================================================================
+    - name: "5.2.1 | Install sudo"
+      ansible.builtin.apt:
+        name: sudo
+        state: present
+      tags: ["5.2.1"]
+
+    # =================================================================
+    # 5.2.5 Ensure re-authentication for privilege escalation
+    #       is not disabled globally
+    # =================================================================
     - name: "5.2.5 | Hapus !authenticate dari /etc/sudoers"
       ansible.builtin.lineinfile:
         path: /etc/sudoers
         regexp: '!authenticate'
         state: absent
         validate: visudo -cf %s
+      tags: ["5.2.5"]
 
-    - name: "5.2.5 | Cek !authenticate di /etc/sudoers.d (perbaiki manual kalau ada)"
+    - name: "5.2.5 | Cek !authenticate di /etc/sudoers.d"
       ansible.builtin.shell: grep -rl '!authenticate' /etc/sudoers.d/ || true
       register: cek_sudoers_d
       changed_when: false
       check_mode: false
+      tags: ["5.2.5"]
 
-    - name: "5.2.5 | Hasil cek /etc/sudoers.d (kosong = aman)"
+    - name: "5.2.5 | Hasil cek /etc/sudoers.d (kosong = aman, isi = perbaiki manual)"
       ansible.builtin.debug:
-        msg: "File berisi !authenticate: {{ cek_sudoers_d.stdout_lines }}"
+        msg: "{{ cek_sudoers_d.stdout_lines }}"
+      tags: ["5.2.5"]
 
-    # ---------------------------------------------------------------
-    # 4. PASSWORD & LOCKOUT (PAM)
-    # ---------------------------------------------------------------
-    - name: "5.3.2.4 | Profil PAM password history"
+    # =================================================================
+    # 5.3.2.4 Ensure pam_pwhistory module is enabled
+    # =================================================================
+    - name: "5.3.2.4 | Buat profil PAM pwhistory"
       ansible.builtin.copy:
         dest: /usr/share/pam-configs/pwhistory
         mode: "0644"
@@ -90,9 +172,23 @@
           Password-Type: Primary
           Password:
                   requisite pam_pwhistory.so remember={{ password_history }} enforce_for_root use_authtok
-      notify: Update PAM
+      register: pam_pwhistory
+      tags: ["5.3.2.4"]
 
-    - name: "5.3.3.1 | Profil PAM faillock (lock akun setelah gagal login)"
+    - name: "5.3.2.4 | Aktifkan profil pwhistory"
+      ansible.builtin.command: pam-auth-update --enable pwhistory
+      when: pam_pwhistory.changed  # noqa: no-handler
+      changed_when: true
+      tags: ["5.3.2.4"]
+
+    # =================================================================
+    # 5.3.3.1.1 Ensure password failed attempts lockout is configured
+    # 5.3.3.1.2 Ensure password unlock time is configured
+    #
+    # Prasyarat keduanya: modul pam_faillock harus aktif (CIS 5.3.2.2).
+    # Tanpa ini, setting di faillock.conf tidak berlaku.
+    # =================================================================
+    - name: "5.3.2.2 (prasyarat 5.3.3.1.x) | Buat profil PAM faillock"
       ansible.builtin.copy:
         dest: /usr/share/pam-configs/faillock
         mode: "0644"
@@ -103,9 +199,10 @@
           Auth-Type: Primary
           Auth:
                   [default=die] pam_faillock.so authfail
-      notify: Update PAM
+      register: pam_faillock
+      tags: ["5.3.3.1.1", "5.3.3.1.2"]
 
-    - name: "5.3.3.1 | Profil PAM faillock_notify"
+    - name: "5.3.2.2 (prasyarat 5.3.3.1.x) | Buat profil PAM faillock_notify"
       ansible.builtin.copy:
         dest: /usr/share/pam-configs/faillock_notify
         mode: "0644"
@@ -119,141 +216,258 @@
           Account-Type: Primary
           Account:
                   required pam_faillock.so
-      notify: Update PAM
+      register: pam_faillock_notify
+      tags: ["5.3.3.1.1", "5.3.3.1.2"]
 
-    - name: "5.3.3.1.1, 5.3.3.1.2 | Atur jumlah gagal login dan lama lock"
-      ansible.builtin.copy:
-        dest: /etc/security/faillock.conf
+    - name: "5.3.2.2 (prasyarat 5.3.3.1.x) | Aktifkan profil faillock"
+      ansible.builtin.command: pam-auth-update --enable faillock faillock_notify
+      when: pam_faillock.changed or pam_faillock_notify.changed
+      changed_when: true
+      tags: ["5.3.3.1.1", "5.3.3.1.2"]
+
+    - name: "5.3.3.1.1 | Lock akun setelah gagal login (deny)"
+      ansible.builtin.lineinfile:
+        path: /etc/security/faillock.conf
+        regexp: '^\s*#?\s*deny\s*='
+        line: "deny = {{ lockout_attempts }}"
+        create: true
         mode: "0644"
-        content: |
-          deny = {{ lockout_attempts }}
-          unlock_time = {{ lockout_time }}
+      tags: ["5.3.3.1.1"]
 
-    - name: "5.3.3.2.x | Buat folder pwquality.conf.d"
+    - name: "5.3.3.1.2 | Lama akun terkunci (unlock_time)"
+      ansible.builtin.lineinfile:
+        path: /etc/security/faillock.conf
+        regexp: '^\s*#?\s*unlock_time\s*='
+        line: "unlock_time = {{ lockout_time }}"
+        create: true
+        mode: "0644"
+      tags: ["5.3.3.1.2"]
+
+    # =================================================================
+    # Prasyarat 5.3.3.2.x: modul pam_pwquality harus terpasang (CIS 5.3.2.3).
+    # Saat paket ini di-install, Ubuntu otomatis mengaktifkannya di PAM.
+    # =================================================================
+    - name: "5.3.2.3 (prasyarat 5.3.3.2.x) | Install libpam-pwquality"
+      ansible.builtin.apt:
+        name: libpam-pwquality
+        state: present
+      tags: ["5.3.3.2.2", "5.3.3.2.6", "5.3.3.2.7"]
+
+    # =================================================================
+    # 5.3.3.2.2 Ensure password length is configured
+    # =================================================================
+    - name: "5.3.3.2.2 | Buat folder pwquality.conf.d"
       ansible.builtin.file:
         path: /etc/security/pwquality.conf.d
         state: directory
         mode: "0755"
+      tags: ["5.3.3.2.2"]
 
-    - name: "5.3.3.2.2, 5.3.3.2.6, 5.3.3.2.7 | Aturan kualitas password"
-      ansible.builtin.copy:
-        dest: /etc/security/pwquality.conf.d/50-cis.conf
+    - name: "5.3.3.2.2 | Panjang minimal password (minlen)"
+      ansible.builtin.lineinfile:
+        path: /etc/security/pwquality.conf.d/50-cis.conf
+        regexp: '^\s*minlen\s*='
+        line: "minlen = {{ password_minlen }}"
+        create: true
         mode: "0644"
-        content: |
-          minlen = {{ password_minlen }}
-          dictcheck = 1
-          enforcing = 1
+      tags: ["5.3.3.2.2"]
 
-    # ---------------------------------------------------------------
-    # 5. AKUN ROOT & SISTEM (cek saja, tidak diubah)
-    # ---------------------------------------------------------------
-    - name: "5.4.2.1 | Cek akun selain root yang UID 0"
+    # =================================================================
+    # 5.3.3.2.6 Ensure password dictionary check is enabled
+    # =================================================================
+    - name: "5.3.3.2.6 | Buat folder pwquality.conf.d"
+      ansible.builtin.file:
+        path: /etc/security/pwquality.conf.d
+        state: directory
+        mode: "0755"
+      tags: ["5.3.3.2.6"]
+
+    - name: "5.3.3.2.6 | Aktifkan cek kata kamus (dictcheck)"
+      ansible.builtin.lineinfile:
+        path: /etc/security/pwquality.conf.d/50-cis.conf
+        regexp: '^\s*dictcheck\s*='
+        line: dictcheck = 1
+        create: true
+        mode: "0644"
+      tags: ["5.3.3.2.6"]
+
+    # =================================================================
+    # 5.3.3.2.7 Ensure password quality checking is enforced
+    # =================================================================
+    - name: "5.3.3.2.7 | Buat folder pwquality.conf.d"
+      ansible.builtin.file:
+        path: /etc/security/pwquality.conf.d
+        state: directory
+        mode: "0755"
+      tags: ["5.3.3.2.7"]
+
+    - name: "5.3.3.2.7 | Tolak password yang tidak memenuhi syarat (enforcing)"
+      ansible.builtin.lineinfile:
+        path: /etc/security/pwquality.conf.d/50-cis.conf
+        regexp: '^\s*enforcing\s*='
+        line: enforcing = 1
+        create: true
+        mode: "0644"
+      tags: ["5.3.3.2.7"]
+
+    # =================================================================
+    # 5.4.2.1 Ensure root is the only UID 0 account  (cek saja)
+    # =================================================================
+    - name: "5.4.2.1 | Cari akun selain root dengan UID 0"
       ansible.builtin.command: awk -F ':' '$3 == 0 && $1 != "root" {print $1}' /etc/passwd
       register: cek_uid0
       changed_when: false
-      check_mode: false  # tetap jalan saat mode Check, karena hanya membaca
+      check_mode: false
+      tags: ["5.4.2.1"]
 
-    - name: "5.4.2.2 | Cek user selain root yang GID 0"
+    - name: "5.4.2.1 | Hasil (kosong = aman, isi = perbaiki manual)"
+      ansible.builtin.debug:
+        msg: "{{ cek_uid0.stdout_lines }}"
+      tags: ["5.4.2.1"]
+
+    # =================================================================
+    # 5.4.2.2 Ensure root is the only GID 0 account  (cek saja)
+    # =================================================================
+    - name: "5.4.2.2 | Cari user selain root dengan primary GID 0"
       ansible.builtin.command: awk -F ':' '$4 == 0 && $1 !~ /^(root|sync|shutdown|halt|operator)$/ {print $1}' /etc/passwd
       register: cek_gid0
       changed_when: false
-      check_mode: false  # tetap jalan saat mode Check, karena hanya membaca
+      check_mode: false
+      tags: ["5.4.2.2"]
 
-    - name: "5.4.2.3 | Cek group selain root yang GID 0"
+    - name: "5.4.2.2 | Hasil (kosong = aman, isi = perbaiki manual)"
+      ansible.builtin.debug:
+        msg: "{{ cek_gid0.stdout_lines }}"
+      tags: ["5.4.2.2"]
+
+    # =================================================================
+    # 5.4.2.3 Ensure group root is the only GID 0 group  (cek saja)
+    # =================================================================
+    - name: "5.4.2.3 | Cari group selain root dengan GID 0"
       ansible.builtin.command: awk -F ':' '$3 == 0 && $1 != "root" {print $1}' /etc/group
       register: cek_group0
       changed_when: false
-      check_mode: false  # tetap jalan saat mode Check, karena hanya membaca
+      check_mode: false
+      tags: ["5.4.2.3"]
 
-    - name: "5.4.2.x | Hasil cek akun (kosong = aman)"
+    - name: "5.4.2.3 | Hasil (kosong = aman, isi = perbaiki manual)"
       ansible.builtin.debug:
-        msg:
-          - "UID 0 selain root : {{ cek_uid0.stdout_lines }}"
-          - "GID 0 selain root : {{ cek_gid0.stdout_lines }}"
-          - "Group GID 0 lain  : {{ cek_group0.stdout_lines }}"
+        msg: "{{ cek_group0.stdout_lines }}"
+      tags: ["5.4.2.3"]
 
-    # ---------------------------------------------------------------
-    # 6. LOGGING (journald)
-    # ---------------------------------------------------------------
-    - name: "6.1.1.1.1 | Pastikan journald jalan"
+    # =================================================================
+    # 6.1.1.1.1 Ensure journald service is active
+    # =================================================================
+    - name: "6.1.1.1.1 | Pastikan systemd-journald jalan"
       ansible.builtin.service:
         name: systemd-journald
         state: started
+      tags: ["6.1.1.1.1"]
 
-    - name: "6.1.1.1.x | Buat folder journald.conf.d"
+    # =================================================================
+    # 6.1.1.1.6 Ensure journald Storage is configured
+    # =================================================================
+    - name: "6.1.1.1.6 | Buat folder journald.conf.d"
       ansible.builtin.file:
         path: /etc/systemd/journald.conf.d
         state: directory
         mode: "0755"
+      tags: ["6.1.1.1.6"]
 
-    - name: "6.1.1.1.6, 6.1.1.1.7 | Simpan log permanen dan dikompres"
+    - name: "6.1.1.1.6 | Storage=persistent"
       ansible.builtin.copy:
-        dest: /etc/systemd/journald.conf.d/60-cis.conf
+        dest: /etc/systemd/journald.conf.d/60-cis-storage.conf
         mode: "0644"
         content: |
           [Journal]
           Storage=persistent
+      notify: Restart journald
+      tags: ["6.1.1.1.6"]
+
+    # =================================================================
+    # 6.1.1.1.7 Ensure journald Compress is configured
+    # =================================================================
+    - name: "6.1.1.1.7 | Buat folder journald.conf.d"
+      ansible.builtin.file:
+        path: /etc/systemd/journald.conf.d
+        state: directory
+        mode: "0755"
+      tags: ["6.1.1.1.7"]
+
+    - name: "6.1.1.1.7 | Compress=yes"
+      ansible.builtin.copy:
+        dest: /etc/systemd/journald.conf.d/61-cis-compress.conf
+        mode: "0644"
+        content: |
+          [Journal]
           Compress=yes
       notify: Restart journald
+      tags: ["6.1.1.1.7"]
 
-    # ---------------------------------------------------------------
-    # 7. PERMISSION FILE PENTING
-    # ---------------------------------------------------------------
-    - name: "7.1.1 | /etc/passwd"
+    # =================================================================
+    # 7.1.1 Ensure access to /etc/passwd is configured
+    # =================================================================
+    - name: "7.1.1 | /etc/passwd 0644 root:root"
       ansible.builtin.file:
         path: /etc/passwd
         owner: root
         group: root
         mode: "0644"
+      tags: ["7.1.1"]
 
-    - name: "7.1.3 | /etc/group"
+    # =================================================================
+    # 7.1.3 Ensure access to /etc/group is configured
+    # =================================================================
+    - name: "7.1.3 | /etc/group 0644 root:root"
       ansible.builtin.file:
         path: /etc/group
         owner: root
         group: root
         mode: "0644"
+      tags: ["7.1.3"]
 
-    - name: "7.1.5 | /etc/shadow"
+    # =================================================================
+    # 7.1.5 Ensure access to /etc/shadow is configured
+    # =================================================================
+    - name: "7.1.5 | /etc/shadow 0640 root:shadow"
       ansible.builtin.file:
         path: /etc/shadow
         owner: root
         group: shadow
         mode: "0640"
+      tags: ["7.1.5"]
 
-    - name: "7.1.7 | /etc/gshadow"
+    # =================================================================
+    # 7.1.7 Ensure access to /etc/gshadow is configured
+    # =================================================================
+    - name: "7.1.7 | /etc/gshadow 0640 root:shadow"
       ansible.builtin.file:
         path: /etc/gshadow
         owner: root
         group: shadow
         mode: "0640"
+      tags: ["7.1.7"]
 
-    # ---------------------------------------------------------------
-    # 8. AKUN TANPA PASSWORD
-    # ---------------------------------------------------------------
+    # =================================================================
+    # 7.2.2 Ensure /etc/shadow password fields are not empty
+    # =================================================================
     - name: "7.2.2 | Cari akun dengan password kosong"
       ansible.builtin.command: awk -F ':' '$2 == "" {print $1}' /etc/shadow
       register: akun_kosong
       changed_when: false
-      check_mode: false  # tetap jalan saat mode Check, karena hanya membaca
+      check_mode: false
+      tags: ["7.2.2"]
 
     - name: "7.2.2 | Kunci akun dengan password kosong"
       ansible.builtin.command: passwd -l {{ item }}
       loop: "{{ akun_kosong.stdout_lines }}"
       changed_when: true
+      tags: ["7.2.2"]
 
-  # Handler hanya jalan kalau ada task yang "changed" dan memanggilnya
+  # Handler hanya jalan di akhir play, kalau ada task yang memanggilnya
   handlers:
-    - name: Cek konfigurasi sshd
-      ansible.builtin.shell: mkdir -p /run/sshd && sshd -t
-      changed_when: false
-
     - name: Restart ssh
-      ansible.builtin.service:
-        name: ssh
-        state: restarted
-
-    - name: Update PAM
-      ansible.builtin.command: pam-auth-update --enable pwhistory faillock faillock_notify pwquality
+      ansible.builtin.shell: mkdir -p /run/sshd && sshd -t && systemctl restart ssh
       changed_when: true
 
     - name: Restart journald
